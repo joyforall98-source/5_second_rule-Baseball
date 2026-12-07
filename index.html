@@ -2384,7 +2384,7 @@ function b() {
         (e.playballDisabled = humanDef()),
         (e.swingDisabled = !0),
         (e.awaitPitch = humanDef() && !e.gameOver),
-        (e.pitchSel = { type: e.thrown || e.mode !== `1P` ? null : 1, zone: null, out: !1 }), // 1P 첫 투구는 직구를 미리 골라 둠
+        (e.pitchSel = { type: e.pitchSel.type || (e.mode === `1P` ? 1 : null), zone: null, out: !1 }), // 직전 구종 유지 (1P 첫 투구는 직구)
         (e.statusText = humanDef() ? `${e.teams[1 - e.bat]?.name} 투구 선택` : e.autoPlay ? `다음 투구 준비…` : `Enter · 플레이볼`),
         ie(),
         T());
@@ -3005,7 +3005,7 @@ function b() {
         e.pitchSel.type
           ? bbMakePitch(e.difficulty === `HARD`, e.pitchSel)
           : bbGenPitch(e.difficulty === `HARD`, e.mode === `TGA` ? BB_TGA[e.difficulty].strike : null);
-      ((e.awaitPitch = !1), (e.thrown = !0), (e.pitchSel = { type: null, zone: null, out: !1 }), bvRef.current.rig?.pitcher(`windup`));
+      ((e.awaitPitch = !1), (e.thrown = !0), (e.pitchSel = { type: e.pitchSel.type, zone: null, out: !1 }), bvRef.current.rig?.pitcher(`windup`));
       ((e.pitch = P),
         (e.pitchType = P.isStrike ? `strike` : `ball`),
         T(),
@@ -4469,6 +4469,7 @@ function ce() {
         n = Math.max(window.innerHeight - k - 40, 300),
         r = Math.min(t / se, n / O, 2.2); // 프로젝터(1920×1080)에서 약 1.6배
       a(Math.max(0.35, r));
+      document.documentElement.style.setProperty(`--bb-ui`, Math.min(1.5, Math.max(1, r / 1.15)).toFixed(3)); // 메뉴·일시정지 카드 배율
     };
     t();
     let n = new ResizeObserver(t);
@@ -4924,6 +4925,15 @@ div.bb-pause-overlay{overflow-y:auto;align-items:safe center}
 @media (orientation:portrait) and (max-width:600px){
   .bb-root:not(:has(.bb-demo))::before{content:'📱 가로로 돌리면 크게 보여요 · 세로 화면은 DEMO가 편해요';display:block;margin-bottom:8px;padding:8px 12px;border-radius:8px;background:#1e2530;color:#f1c40f;font-size:14px;font-weight:700;text-align:center}
 }
+/* ── 3차 재평가: 투구 창은 상황판(볼카운트) 아래 왼쪽, 존과 겹치지 않게 좁게 ── */
+.bb-pitchprompt{left:16px;top:262px;transform:none;max-width:340px;white-space:normal}
+.bb-pitchprompt-types{flex-wrap:wrap}
+/* 팁 배너는 상황판과 점수판 사이 빈 곳 가운데로 (예전: 상황판 오른쪽을 덮음) */
+.bb-tip{left:462px;max-width:330px}
+/* 선택된 구종·수비 위치 버튼 흰 글자 대비 2.9→4.7:1 */
+.bb-pitchprompt-types button.on,.bb-pitchprompt-types.align button.on{background:#1e8449}
+/* 프로젝터에서 메뉴·일시정지·How To Play 카드도 커지게 (--bb-ui: app.js 배율 계산) */
+.bb-pause-card{zoom:var(--bb-ui,1)}
 
 /*APP_CSS_END*//*$vite$:1*/</style>
   </head>

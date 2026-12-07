@@ -342,7 +342,7 @@ function b() {
         (e.playballDisabled = humanDef()),
         (e.swingDisabled = !0),
         (e.awaitPitch = humanDef() && !e.gameOver),
-        (e.pitchSel = { type: e.thrown || e.mode !== `1P` ? null : 1, zone: null, out: !1 }), // 1P 첫 투구는 직구를 미리 골라 둠
+        (e.pitchSel = { type: e.pitchSel.type || (e.mode === `1P` ? 1 : null), zone: null, out: !1 }), // 직전 구종 유지 (1P 첫 투구는 직구)
         (e.statusText = humanDef() ? `${e.teams[1 - e.bat]?.name} 투구 선택` : e.autoPlay ? `다음 투구 준비…` : `Enter · 플레이볼`),
         ie(),
         T());
@@ -963,7 +963,7 @@ function b() {
         e.pitchSel.type
           ? bbMakePitch(e.difficulty === `HARD`, e.pitchSel)
           : bbGenPitch(e.difficulty === `HARD`, e.mode === `TGA` ? BB_TGA[e.difficulty].strike : null);
-      ((e.awaitPitch = !1), (e.thrown = !0), (e.pitchSel = { type: null, zone: null, out: !1 }), bvRef.current.rig?.pitcher(`windup`));
+      ((e.awaitPitch = !1), (e.thrown = !0), (e.pitchSel = { type: e.pitchSel.type, zone: null, out: !1 }), bvRef.current.rig?.pitcher(`windup`));
       ((e.pitch = P),
         (e.pitchType = P.isStrike ? `strike` : `ball`),
         T(),
@@ -2427,6 +2427,7 @@ function ce() {
         n = Math.max(window.innerHeight - k - 40, 300),
         r = Math.min(t / se, n / O, 2.2); // 프로젝터(1920×1080)에서 약 1.6배
       a(Math.max(0.35, r));
+      document.documentElement.style.setProperty(`--bb-ui`, Math.min(1.5, Math.max(1, r / 1.15)).toFixed(3)); // 메뉴·일시정지 카드 배율
     };
     t();
     let n = new ResizeObserver(t);
