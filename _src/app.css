@@ -270,7 +270,7 @@ div.bb-pause-overlay{overflow-y:auto;align-items:safe center}
 .bb-pause-card{zoom:var(--bb-ui,1)}
 /* ── 3D 화면 (view3d.js) ──
    3D 캔버스를 맨 뒤에 깔고, 존·타이밍 원·글자는 그대로 위에 둠. 2D 경기장은 오른쪽 아래 전술 지도로 줄여
-   카메라가 공을 따라가도 주자·수비 전체가 보이게 함. DEMO는 이 규칙이 적용되지 않음 */
+   카메라가 공을 따라가도 주자·수비 전체가 보이게 함 */
 .bb-3d{position:absolute;inset:0;width:850px;height:580px;display:none}
 .bb-is3d .bb-3d{display:block}
 .bb-is3d .bv{background:none;opacity:1;transition:none}

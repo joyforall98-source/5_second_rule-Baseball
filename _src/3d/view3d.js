@@ -48,6 +48,8 @@ export function create(canvas, refs, onFail) {
       return s;
     },
     bang = sprite('!', 0.09, 0.045, '#ff4b3e', 60),
+    // 주자 이름은 2D와 같음: 출발한 루 (타자주자 H)
+    runTags = Object.fromEntries(IDS.map((k) => [k, sprite(k.slice(-1).replace('t', 'H'), 0.036, 0.018, '#ffd23f', 50)])),
     tags = Object.fromEntries(Object.entries({ pitcher: 'P', 'inf-1b': '1B', 'inf-2b': '2B', 'inf-ss': 'SS', 'inf-3b': '3B', 'out-lf': 'LF', 'out-cf': 'CF', 'out-rf': 'RF', catcher: 'C' }).map(([k, t]) => [k, sprite(t, 0.036, 0.018, '#ffffff', 46)]));
   (scene.add(trail, rings), (trail.frustumCulled = rings.frustumCulled = !1));
 
@@ -171,6 +173,7 @@ export function create(canvas, refs, onFail) {
 
   // ── 주자 ──
   function runners(e, sim, dt, field) {
+    for (const id of IDS) runTags[id].visible = !1;
     for (const id of IDS.slice(1)) {
       const b = +id.slice(-1);
       let q = at(refs.runnersRef.current[id]);
@@ -178,7 +181,7 @@ export function create(canvas, refs, onFail) {
         delete rMen[id];
         continue;
       }
-      if (!field) {
+      if (!field && !e.demo) {
         // 타석 화면: 리드한 자리(sim.js의 도루 출발 위치와 같은 식), 도루를 시작했으면 뛰는 중
         const st = e.steal?.[b], ld = e.leads?.[b - 1] || 0, run = st != null && e.pitch ? (Math.max(0, e.pitch.elapsed - st) / 1000) * 7.9 : 0,
           s = Math.min(0.92, (b === 2 ? 0.2 : 0.1) + ld * 0.06 + run / 27.43), A = BB_BASES[b], B = BB_BASES[b + 1];
@@ -200,13 +203,15 @@ export function create(canvas, refs, onFail) {
     from && (J = mixJoints(from.J, J, from.k));
     const face = from ? { dx: m.dx * from.k, dz: -1 + (m.dz + 1) * from.k } : m;
     crew.draw(J, { x: m.x, z: m.z, dx: face.dx, dz: face.dz, flip: from?.flip && from.k < 0.5, num: id === 'runner-t', look: from ? null : look(m, 1.6) }, K.KITS[e.bat]);
+    (runTags[id].position.set(m.x, 2.25, m.z), (runTags[id].visible = field && !from));
     field && !sim?.homeRun && refs.runnersRef.current[id].classList.contains('manual') && rings.setMatrixAt(rings.count++, Mx.makeTranslation(m.x, 0.05, m.z));
     return m;
   }
 
   // ── 타자 (rig.js 동작). 치고 나면 배트를 놓고 1루로 ──
   function batter(e, sim, dt, field, ps) {
-    const s = ps.hand === 'R' ? -1 : 1, o = { x: s * BOX, z: -0.15, dx: 0, dz: -1, flip: s > 0, num: !0, bat: !0 }, el = refs.runnersRef.current['runner-t'], q = field ? at(el) : null;
+    sim || (batter.s = ps.hand === 'R' ? -1 : 1); // 친 뒤에는 다음 타자로 바뀌어도 그대로
+    const s = (batter.s ??= -1), o = { x: s * BOX, z: -0.15, dx: 0, dz: -1, flip: s > 0, num: !0, bat: !0 }, el = refs.runnersRef.current['runner-t'], q = field ? at(el) : null;
     let pose = ps.bat;
     if (ps.batState === 'swing' || ps.batState === 'buntHit') {
       // 맞는 순간 배트가 공 높이·좌우를 지나가게 손 위치를 옮김
@@ -226,14 +231,15 @@ export function create(canvas, refs, onFail) {
   }
 
   // ── 카메라: 타석(포수 뒤) · 경기장(공을 뒤에서 따라감) · 전경(메뉴·공수 교대·경기 종료) ──
-  const wantE = V(0, 0, 0), wantA = V(0, 0, 0);
+  const wantE = V(0, 0, 0), wantA = V(0, 0, 0), HOME = V(0, 1, 0);
   function camera(e, sim, dt, view, cut) {
     let ke = 3.4, ka = 8, L2 = FIELD_CAM;
     if (view === 'bat') (wantE.set(0, EYE.y, EYE.z), wantA.set(0, EYE.y, -20), (L2 = BAT_CAM), (ke = ka = 6));
     else if (view === 'wide') {
       const a = calm.matches ? 0.4 : Math.sin(now * 0.12) * 0.9;
       (wantE.set(a * 14, 13, 13), wantA.set(-a * 10, 4, -60), (ke = ka = 1.5));
-    } else {
+    } else if (e.demo && !(sim && e.demo.phase === 'play')) (wantE.set(0, 46, 44), wantA.set(0, 0, -36), (ke = ka = 2.2)); // DEMO 고르기 전·결과: 수비 위치와 주자가 모두 보이는 높은 전경
+    else {
       // 볼 곳 o와 함께 보여줄 곳 q(송구를 받을 자리·뛰는 주자)가 한 화면에 들어오게, 둘이 멀수록 뒤로·높이 물러남
       const men = Object.values(rMen).filter((m) => m.run > 0.3), pw = e.pickWarn && BB_BASES[e.pickWarn.b], foul = sim?.foul && !sim.foulOut,
         trot = sim?.homeRun && stop && sim.t > sim.bb.T + 2 && rMen['runner-t'];
@@ -277,7 +283,7 @@ export function create(canvas, refs, onFail) {
     const p = bat ? (e.pitch && ps.pitState === 'release' ? pitchBall(e, e.pitch) : null) : fieldBall(e, sim, refs.ballRef.current), shown = !!p && !(bat && p.z > 1.1);
     prev.copy(bp);
     if (p) !firstBall && field && !contactAt && bp.distanceTo(p) < 12 ? bp.lerp(p, 1 - Math.exp(-dt * 45)) : bp.copy(p);
-    else bat && bp.copy(REL);
+    else bp.copy(bat ? REL : HOME);
     ((firstBall = !p), (ballV = step ? prev.distanceTo(bp) / step : 0), (ball.visible = shown));
 
     // 사람

@@ -503,14 +503,14 @@ function b() {
         P = BB_SIM.start(bb, { bases: [...e.baseStatus], outs: e.outs, diff: e.difficulty, leads: e.mode === `DEMO` ? null : e.leads, steal: run, ...(e.mode === `DEMO` ? e.demoSim : e.align ? { fielders: bbAlign(e.align) } : null) }),
         ball = t.current,
         shadow = i.current.__shadow,
-        SPEED = e.v3 && e.mode !== `DEMO` ? BB_3D.SPEED : 2, // 3D는 달리기·송구가 자연스럽게 보이도록 조금 천천히
+        SPEED = e.v3 ? BB_3D.SPEED : 2, // 3D는 달리기·송구가 자연스럽게 보이도록 조금 천천히
         last = performance.now(),
         lastHud = 0,
         hrShown = !1,
         errShown = !1,
         rdErrShown = !1,
         catchShown = !1,
-        fx = e.mode !== `DEMO`, // 포구 고리·공 가진 수비수 표시 (DEMO는 그대로)
+        fx = e.v3 || e.mode !== `DEMO`, // 포구 고리·공 가진 수비수 표시 (2D DEMO는 그대로)
         acc = 0, // 아직 진행하지 않은 시뮬레이션 시간(초)
         place = (el, x, yy) => {
           if (!el) return;
@@ -1255,6 +1255,7 @@ function b() {
         (t.half = `bottom`),
         (t.bat = 1),
         (t.teams = [`수비`, `우리 팀`].map((name) => ({ name, lineup: bbLineup(), batter: 1, runs: 0, line: [], h: 0, e: 0, b: 0 }))),
+        (t.teams[1].lineup[0] = c.batter.startsWith(`좌타`) ? `L` : `R`), // 화면의 타자도 카드 설명과 같은 쪽에 서게
         loadTeam(),
         (t.outs = c.outs),
         (t.baseStatus = [...c.bases]),
@@ -1277,10 +1278,27 @@ function b() {
         dm = t.demo;
       if (!dm || dm.phase !== `ask`) return;
       let op = dm.c.options[oi],
-        move = op.fielders !== void 0; // 수비 위치를 바꾸는 선택이면 먼저 옮겨 보여줌
+        move = op.fielders !== void 0, // 수비 위치를 바꾸는 선택이면 먼저 옮겨 보여줌
+        go = () => {
+          if (!t.v3) return pb({ ...op.bb });
+          // 3D: 투수가 던지고 타자가 치는 장면부터 (타구와 결과는 2D와 같음)
+          let rig = bvRef.current.rig,
+            P = { zx: 0, zy: 0, bx: 0, by: 0.3, dur: 520, elapsed: 0, hit: !0 };
+          ((t.pitch = P), (t.fieldView = `catcher-view`), rig.pitcher(`windup`), T());
+          S(() => {
+            let last = performance.now();
+            (rig.pitcher(`release`), rig.batter(`load`));
+            u.current = setInterval(() => {
+              let now = performance.now();
+              (t.paused || (P.elapsed += now - last), (P.at = last = now));
+              if (P.elapsed < P.dur) return;
+              ((u.current = clearInterval(u.current)), (t.isSwung = !0), rig.batter(`swing`), S(() => pb({ ...op.bb }), 50));
+            }, 16);
+          }, 1200);
+        };
       ((dm.phase = `play`), (dm.pick = oi), (t.demoSim = bbDemoSim(dm.c, op)), (t.isPitched = !0), (t.statusText = `${op.label}!`), T());
       move && placeFielders(op.fielders);
-      S(() => pb({ ...op.bb }), move ? 900 : 0);
+      S(go, move ? 900 : 0);
     },
     [S, T],
   );
@@ -2436,13 +2454,12 @@ function ce() {
   let { refs: e, state: t, actions: n } = b(),
     r = (0, _.useRef)(null),
     [i, a] = (0, _.useState)(1),
-    // 3D 화면: 기본은 3D. 기기가 지원하지 않거나 느리면 2D로 돌아가고, 직접 고른 값은 기억함. DEMO는 항상 2D
-    [want3, setWant3] = (0, _.useState)(() => bbStore() !== `2d`),
+    // 3D 화면: 기본은 3D. 기기가 지원하지 않거나 느리면 2D로 돌아가고, 직접 고른 값은 기억함
+    [v3, setWant3] = (0, _.useState)(() => bbStore() !== `2d`),
     [note3, setNote3] = (0, _.useState)(``),
-    v3 = want3 && t.mode !== `DEMO`,
     cv3 = (0, _.useRef)(null),
     view3 = (0, _.useRef)(null),
-    toggle3 = () => (bbStore(want3 ? `2d` : `3d`), setNote3(``), setWant3(!want3));
+    toggle3 = () => (bbStore(v3 ? `2d` : `3d`), setNote3(``), setWant3(!v3));
   (0, _.useLayoutEffect)(() => {
     e.stateRef.current.v3 = v3;
     if (!v3) return;
@@ -2649,14 +2666,14 @@ function ce() {
         half: t.half,
         bat: t.bat,
         halfRuns: t.halfRuns,
-        want3,
+        want3: v3,
         toggle3,
       }),
       (0, S.jsx)(oe, {
         visible: !t.difficulty && !t.gameOver,
         onSelect: n.setDifficulty,
         initStep: t.menuStep,
-        want3,
+        want3: v3,
         toggle3,
       }),
       note3 && (0, S.jsx)(`div`, { className: `bb-note3`, role: `status`, children: note3 }),
