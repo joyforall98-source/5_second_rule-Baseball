@@ -268,3 +268,31 @@ div.bb-pause-overlay{overflow-y:auto;align-items:safe center}
 .bb-pitchprompt-types button.on,.bb-pitchprompt-types.align button.on{background:#1e8449}
 /* 프로젝터에서 메뉴·일시정지·How To Play 카드도 커지게 (--bb-ui: app.js 배율 계산) */
 .bb-pause-card{zoom:var(--bb-ui,1)}
+/* ── 3D 화면 (view3d.js) ──
+   3D 캔버스를 맨 뒤에 깔고, 존·타이밍 원·글자는 그대로 위에 둠. 2D 경기장은 오른쪽 아래 전술 지도로 줄여
+   카메라가 공을 따라가도 주자·수비 전체가 보이게 함. DEMO는 이 규칙이 적용되지 않음 */
+.bb-3d{position:absolute;inset:0;width:850px;height:580px;display:none}
+.bb-is3d .bb-3d{display:block}
+.bb-is3d .bv{background:none;opacity:1;transition:none}
+.bb-is3d :is(.bv-scene,.bv-canvas,.bv-ball){display:none!important}
+.bb-is3d .bv:not(.on) :is(.bv-zone,.bv-marker,.bv-pitchinfo){display:none!important}
+.bb-is3d .bv:not(.on) .bv-feedback{animation:bvGone .3s ease-in 1s forwards}
+@keyframes bvGone{to{opacity:0}}
+.bb-is3d .bb-field{transition:none}
+.bb-is3d:not(.bb-nomap) .bb-field{left:616px;bottom:12px;top:auto;transform:scale(.26);transform-origin:left bottom;
+  border-radius:40px;overflow:hidden;z-index:16;box-shadow:0 0 0 8px #000000a6;pointer-events:none}
+/* 지도는 타구·주루 중에만, 그때는 쓸 수 없는 작전·타격 버튼 자리에 */
+.bb-is3d .bb-field.catcher-view,.bb-nomap .bb-field,.bb-inplay :is(.bb-plan,.bb-gbtn-swing){visibility:hidden}
+.bb-is3d .bv-feedback{top:232px}
+.bb-is3d .bb-field .bb-player{width:46px;height:46px;font-size:0;transform:translate(-50%,50%)!important}
+/* 전술 지도 점 색 = 3D 유니폼 색 (선공 빨강, 후공 남색) */
+.bb-is3d .bb-field .bb-player{border:5px solid #fff;box-sizing:border-box;box-shadow:none}
+/* 점만 따로 겹쳐서, 점이 움직일 때마다 지도 전체를 다시 그리지 않게 */
+.bb-is3d .bb-field :is(.bb-player,.bb-ball){will-change:transform}
+.bb-bat1 .bb-field .bb-defense,.bb-bat0 .bb-field .bb-runner{background:#c0392b}
+.bb-bat0 .bb-field .bb-defense,.bb-bat1 .bb-field .bb-runner{background:#1f3f7a}
+.bb-is3d .bb-field .bb-defense.hold{outline-width:10px}
+.bb-is3d .bb-field .bb-ball{width:34px!important;height:34px!important;transform:translate(-50%,50%)!important;z-index:9}
+.bb-is3d .bb-field .bb-ball-shadow{display:none!important}
+.bb-is3d .bb-defense.err::after{font-size:90px}
+.bb-note3{position:fixed;left:50%;bottom:12px;transform:translateX(-50%);z-index:9999;pointer-events:none;background:#0e3b26f2;border:1px solid #2ecc71;border-radius:8px;padding:12px 20px;font-size:16px;font-weight:700;color:#eafaf1}

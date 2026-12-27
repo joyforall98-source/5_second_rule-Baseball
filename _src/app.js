@@ -302,6 +302,7 @@ function b() {
         bv.rig?.batter(`idle`),
         bv.rig?.pitcher(`idle`),
         (e.pitch = null),
+        (e.sim3 = null), // 3D 화면이 읽는 진행 중인 플레이
         (e.swingMiss = !1));
     },
     re = () => {
@@ -502,7 +503,7 @@ function b() {
         P = BB_SIM.start(bb, { bases: [...e.baseStatus], outs: e.outs, diff: e.difficulty, leads: e.mode === `DEMO` ? null : e.leads, steal: run, ...(e.mode === `DEMO` ? e.demoSim : e.align ? { fielders: bbAlign(e.align) } : null) }),
         ball = t.current,
         shadow = i.current.__shadow,
-        SPEED = 2,
+        SPEED = e.v3 && e.mode !== `DEMO` ? BB_3D.SPEED : 2, // 3D는 달리기·송구가 자연스럽게 보이도록 조금 천천히
         last = performance.now(),
         lastHud = 0,
         hrShown = !1,
@@ -633,6 +634,7 @@ function b() {
         shadow && (shadow.style.display = `block`),
         draw(),
         (e.play = bb.foul || P.homeRun || e.mode === `DEMO` ? null : P),
+        (e.sim3 = P),
         (e.pendingOutcome = { processed: !1, resolve: finish }),
         (g.current = Date.now()),
         (m.current = setTimeout(() => {
@@ -721,6 +723,7 @@ function b() {
         let k = Math.min(1, tt / end);
         // 공: 뒤로 굴러감 → 포수가 주워 1루로 송구
         bbPut(ball, tt < pickT + 0.5 ? bbMix(from, sp, Math.min(1, tt / 0.7)) : bbMix(sp, first, Math.min(1, (tt - pickT - 0.5) / throwT)));
+        ball && tt >= pickT + 0.5 && (ball.style.transform = `translateX(-50%) translateZ(6px) rotateX(-90deg)`); // 송구는 굴러가는 공보다 높게
         bbPut(cat, bbMix(from, sp, Math.min(1, tt / pickT)));
         bbPut(bat, bbMix(v[0], first, Math.min(1, Math.max(0, tt - 0.6) / (batT - 0.6))));
         for (let b of occ) bbPut(a.current[`runner-${b}`], bbMix(v[b], v[b + 1], k));
@@ -808,6 +811,7 @@ function b() {
         return;
       }
       u.current &&= (clearInterval(u.current), null);
+      P.hit = !0;
       // q: 타구 질 0~1. 타이밍 오차가 클수록, 존 구석/밖일수록 낮아짐
       let q = 1 - (adt / win) ** 1.3;
       ((q *= 1 - 0.15 * Math.max(0, Math.min(1, off) - 0.5)),
@@ -849,7 +853,7 @@ function b() {
                 : BB_SIM.bunt(off > 1 || Math.random() < 0.25, Math.max(-38, Math.min(38, (lat * 45) / 16)), P.zy > 0.55 || off > 1)
               : BB_SIM.batted(q, (lat * 45) / 16, q < 0.12 || Math.abs(lat) > 16, plan),
           );
-        }, 450));
+        }, e.v3 ? 50 : 450)); // 3D: 배트에 맞은 공이 그대로 이어서 날아감
     }, [S, T]),
     // 견제: b루로 던져 견제사 또는 세이프. 끝나면 done(out)
     // pOut 없음 = 사람 투수의 견제: EASY 6% · HARD 12%, 주자 리드 한 칸마다 ±6%p.
@@ -1019,7 +1023,7 @@ function b() {
                 return;
               }
               ((P.elapsed += now - last),
-                (last = now),
+                (P.at = last = now),
                 bbDrawBall(bv.ball, P, P.elapsed / P.dur),
                 hint &&
                   bv.marker &&
@@ -1335,6 +1339,7 @@ function b() {
       fieldersRef: i,
       runnersRef: a,
       batViewRef: bvRef,
+      stateRef: o,
     },
     state: {
       pitchInfo: j.pitchInfo,
@@ -2007,6 +2012,8 @@ function ae({
   half,
   bat,
   halfRuns,
+  want3,
+  toggle3,
 }) {
   // 메인 화면으로 가기 전 한 번 더 확인 (실수로 눌러 경기가 사라지지 않도록)
   let [confirm, setConfirm] = (0, _.useState)(!1),
@@ -2158,6 +2165,7 @@ function ae({
           children: `🏠 메인 화면으로`,
         }),
         (0, S.jsx)(`button`, { className: `bb-btn bb-btn-home bb-pause-resume`, onClick: () => setHelp(!help), children: `❓ How To Play` }),
+        (0, S.jsx)(`button`, { className: `bb-btn bb-btn-home bb-pause-resume`, onClick: toggle3, children: bbView3Label(want3) }),
       ],
     }),
   });
@@ -2217,7 +2225,7 @@ var TGA_INFO = {
     `점수가 뒤진 채 경기가 끝나면 미션 실패입니다.`,
   ],
   TGA_OUTRO = `경기를 뒤집어, 오늘 경기의 주인공이 되어볼까요?`;
-function oe({ visible: e, onSelect: t, initStep }) {
+function oe({ visible: e, onSelect: t, initStep, want3, toggle3 }) {
   let [step, setStep] = (0, _.useState)(`mode`),
     [cfg, setCfg] = (0, _.useState)({});
   (0, _.useEffect)(() => {
@@ -2237,6 +2245,7 @@ function oe({ visible: e, onSelect: t, initStep }) {
         btn(`⚾ REAL MODE · 실전 경기`, () => setStep(`real`), `bb-btn-swing`),
         btn(`📘 DEMO MODE · 전략 배우기`, () => setStep(`demo`)),
         btn(`❓ How To Play`, () => setStep(`help`), `bb-btn-home`),
+        btn(bbView3Label(want3), toggle3, `bb-btn-home`),
       ],
       real: [
         btn(`🔥 Turn The Game Around`, () => pick(`mode`, `TGA`), `bb-btn-swing`),
@@ -2361,6 +2370,7 @@ function BatView({
   batterHand: hand,
   aim,
   onAim,
+  v3,
 }) {
   let reg = (k) => (el) => {
       e.current[k] = el;
@@ -2379,8 +2389,8 @@ function BatView({
     rig && (rig.setHand(hand === `R` ? `R` : `L`), rig.setNumber(num));
   }, [hand, num]);
   (0, _.useEffect)(() => {
-    e.current.rig?.setVisible(t);
-  }, [t]);
+    (e.current.rig?.setVisible(t && !v3), e.current.rig?.setFast(v3));
+  }, [t, v3]);
   return (0, S.jsxs)(`div`, {
     className: `bv${t ? ` on` : ``}${aim ? ` aim` : ``}`,
     onPointerDown: (ev) => {
@@ -2412,13 +2422,44 @@ function BatView({
     ],
   });
 }
+// 화면 방식(3D/2D) 저장. 저장소를 막아 둔 기기에서는 기억만 못 함
+var bbStore = (v) => {
+    try {
+      return v ? localStorage.setItem(`bbView`, v) : localStorage.getItem(`bbView`);
+    } catch {}
+  },
+  bbView3Label = (on) => `🖥️ 경기 화면: ${on ? `3D` : `2D`} (누르면 ${on ? `2D` : `3D`})`;
 var se = 850,
   O = 580,
   k = 90;
 function ce() {
   let { refs: e, state: t, actions: n } = b(),
     r = (0, _.useRef)(null),
-    [i, a] = (0, _.useState)(1);
+    [i, a] = (0, _.useState)(1),
+    // 3D 화면: 기본은 3D. 기기가 지원하지 않거나 느리면 2D로 돌아가고, 직접 고른 값은 기억함. DEMO는 항상 2D
+    [want3, setWant3] = (0, _.useState)(() => bbStore() !== `2d`),
+    [note3, setNote3] = (0, _.useState)(``),
+    v3 = want3 && t.mode !== `DEMO`,
+    cv3 = (0, _.useRef)(null),
+    view3 = (0, _.useRef)(null),
+    toggle3 = () => (bbStore(want3 ? `2d` : `3d`), setNote3(``), setWant3(!want3));
+  (0, _.useLayoutEffect)(() => {
+    e.stateRef.current.v3 = v3;
+    if (!v3) return;
+    // 느려서 바뀐 기기는 다음에도 2D로 시작 (메뉴에서 다시 3D로 바꿀 수 있음)
+    let fail = (why) => (why === `slow` && bbStore(`2d`), setWant3(!1), setNote3(why === `slow` ? `기기가 느려서 2D 화면으로 바꿨어요` : `이 기기에서는 3D를 쓸 수 없어 2D 화면으로 보여 드려요`));
+    try {
+      view3.current ||= BB_3D.create(cv3.current, e, fail);
+    } catch {
+      return void fail();
+    }
+    (view3.current.resize(i), view3.current.run(!0));
+    return () => view3.current.run(!1);
+  }, [v3, i]);
+  (0, _.useEffect)(() => {
+    let id = note3 && setTimeout(() => setNote3(``), 7e3);
+    return () => clearTimeout(id);
+  }, [note3]);
   ((0, _.useLayoutEffect)(() => {
     let e = r.current;
     if (!e) return;
@@ -2480,8 +2521,9 @@ function ce() {
             marginBottom: o - O,
           },
           children: (0, S.jsxs)(`div`, {
-            className: `bb-container`,
+            className: `bb-container${v3 ? ` bb-is3d bb-bat${t.bat}${t.fieldView === `top-down-view` ? ` bb-inplay` : ``}` : ``}${v3 && (!t.difficulty || t.halfBreak || t.gameOver) ? ` bb-nomap` : ``}`,
             children: [
+              (0, S.jsx)(`canvas`, { ref: cv3, className: `bb-3d`, "aria-hidden": !0 }),
               (0, S.jsx)(T, {
                 refs: e,
                 fieldView: t.fieldView,
@@ -2496,6 +2538,7 @@ function ce() {
                 onSwing: n.swing,
                 aim: t.awaitPitch && !t.paused,
                 onAim: n.pickPitch,
+                v3,
               }),
               (0, S.jsx)(RunnerAlert, { alert: t.paused ? null : t.runAlert, onGo: n.runnerGo }),
               t.tip && (0, S.jsx)(`div`, { className: `bb-tip`, children: `💡 ${t.tip}` }),
@@ -2606,12 +2649,17 @@ function ce() {
         half: t.half,
         bat: t.bat,
         halfRuns: t.halfRuns,
+        want3,
+        toggle3,
       }),
       (0, S.jsx)(oe, {
         visible: !t.difficulty && !t.gameOver,
         onSelect: n.setDifficulty,
         initStep: t.menuStep,
+        want3,
+        toggle3,
       }),
+      note3 && (0, S.jsx)(`div`, { className: `bb-note3`, role: `status`, children: note3 }),
     ],
   });
 }

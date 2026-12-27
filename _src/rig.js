@@ -95,13 +95,14 @@ var BB_RIG = (() => {
   };
   // ── 투수 키프레임 (우투. f = 홈 방향, s = 닫힌 자세에서 가슴 방향) ──
   let PIT = {
-    set: { hipYaw: 82, torsoYaw: 82, lean: 6, pel: L(0, 0.98, 0), ff: L(0.04, 0, 0.16), bf: L(-0.04, 0, -0.16), handF: L(0.22, 1.3, 0.04), handB: L(0.22, 1.3, -0.04) },
+    // 정면을 보고 설 때 앞발(왼발)은 s 음수 쪽: 좌우가 바뀌면 3D에서 다리가 꼬여 보임
+    set: { hipYaw: 82, torsoYaw: 82, lean: 6, pel: L(0, 0.98, 0), ff: L(0.04, 0, -0.15), bf: L(-0.04, 0, 0.15), handF: L(0.22, 1.25, -0.04), handB: L(0.22, 1.25, 0.04) },
     lift: { hipYaw: 4, torsoYaw: -8, lean: 4, pel: L(-0.06, 1.0, 0), ff: L(0.08, 0.56, 0.12), bf: L(-0.06, 0, 0), handF: L(0.06, 1.38, 0.24), handB: L(0.02, 1.38, 0.22) },
     stride: { hipYaw: 32, torsoYaw: -6, lean: 8, pel: L(0.36, 0.84, 0), ff: L(0.98, 0, 0.06), bf: L(-0.06, 0, 0), handF: L(0.78, 1.36, 0.08), handB: L(-0.58, 1.2, -0.14), fToeDir: L(1, 0, 0.3) },
     cock: { hipYaw: 70, torsoYaw: 40, lean: 12, pel: L(0.5, 0.82, 0), ff: L(0.98, 0, 0.06), bf: L(-0.02, 0.02, 0), handF: L(0.48, 1.2, 0.26), handB: L(-0.16, 1.78, -0.26), fToeDir: L(1, 0, 0.3) },
     release: { hipYaw: 90, torsoYaw: 102, lean: 26, pel: L(0.62, 0.8, 0), ff: L(0.98, 0, 0.06), bf: L(0.1, 0.06, -0.04), handF: L(0.3, 1.12, 0.2), handB: L(0.6, 1.74, -0.2), fToeDir: L(1, 0, 0.2), bElbPole: L(-0.3, 0.6, -0.6) },
-    follow: { hipYaw: 96, torsoYaw: 124, lean: 46, pel: L(0.7, 0.74, 0.02), ff: L(0.98, 0, 0.06), bf: L(0.0, 0.38, -0.22), handF: L(0.2, 1.0, 0.26), handB: L(0.62, 0.62, 0.36), fToeDir: L(1, 0, 0.2) },
-    ready: { hipYaw: 90, torsoYaw: 90, lean: 22, pel: L(0.62, 0.88, 0), ff: L(0.78, 0, 0.26), bf: L(0.6, 0, -0.26), handF: L(0.85, 0.95, 0.12), handB: L(0.85, 0.95, -0.12) },
+    follow: { hipYaw: 96, torsoYaw: 124, lean: 46, pel: L(0.7, 0.74, 0.02), ff: L(0.98, 0, 0.06), bf: L(0.05, 0.34, 0.2), handF: L(0.2, 1.0, 0.26), handB: L(0.62, 0.62, 0.36), fToeDir: L(1, 0, 0.2) },
+    ready: { hipYaw: 90, torsoYaw: 90, lean: 22, pel: L(0.62, 0.88, 0), ff: L(0.72, 0, -0.26), bf: L(0.6, 0, 0.26), handF: L(0.95, 0.85, -0.12), handB: L(0.93, 0.85, 0.12) },
   };
 
   // 시간축 키프레임 재생: [[시각, 포즈, 보간], ...]
@@ -196,6 +197,8 @@ var BB_RIG = (() => {
     let batPose = (t) => {
         let d = (t - bat.t0) / 1000,
           B = BAT;
+        // 3D: 누르고 0.055초 만에 배트와 공이 만나도록 앞부분만 두 배로
+        bat.fast && bat.state === `swing` && (d = d < 0.055 ? d * 2 : d + 0.055);
         switch (bat.state) {
           case `load`:
             return seq([[0, bat.from], [0.26, B.load], [0.34, B.load], [0.52, B.stride]], d);
@@ -397,6 +400,15 @@ var BB_RIG = (() => {
       setVisible(v) {
         visible = v;
       },
+      setFast(v) {
+        bat.fast = v;
+      },
+      // 3D 화면용: 그리지 않고 지금 자세만
+      poses() {
+        let t = clock();
+        lastBatPose = batPose(t);
+        return { bat: lastBatPose, pit: pitPose(t), batState: bat.state, batT: (t - bat.t0) / 1000, pitState: pit.state, hand: bat.hand, num: bat.num };
+      },
       pause(p) {
         p && !paused ? ((paused = !0), (pausedAt = performance.now())) : !p && paused && ((paused = !1), (pausedSum += performance.now() - pausedAt));
       },
@@ -410,5 +422,5 @@ var BB_RIG = (() => {
       },
     };
   }
-  return { create };
+  return { create, solve, BAT, PIT, seq, blend, L, add, sub, mul };
 })();
