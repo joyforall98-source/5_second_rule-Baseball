@@ -3002,7 +3002,7 @@ function b() {
         (e.pitchInfo = ``),
         (e.distanceText = `-`));
       let P =
-        e.pitchSel.type
+        e.pitchSel.zone // 코스까지 고른 때만 사람 투구 (구종은 공수 교대 뒤에도 남아 있음)
           ? bbMakePitch(e.difficulty === `HARD`, e.pitchSel)
           : bbGenPitch(e.difficulty === `HARD`, e.mode === `TGA` ? BB_TGA[e.difficulty].strike : null);
       ((e.awaitPitch = !1), (e.thrown = !0), (e.pitchSel = { type: e.pitchSel.type, zone: null, out: !1 }), bvRef.current.rig?.pitcher(`windup`));
