@@ -326,10 +326,11 @@ export function create(canvas, refs, onFail) {
   }
 
   // ── 크기·화질·속도 감시 ──
-  let scale = 1, high = !0, raf = 0, last = 0, slow = 0, n = 0, sum = 0;
+  let scale = 1, high = !0, raf = 0, last = 0, slow = 0, n = 0, sum = 0, still = !1; // still: 멈춘 장면을 이미 그렸음
   const size = () => {
       const s = Math.min(scale * Math.min(2, devicePixelRatio || 1), high ? 1.65 : 1.1);
       renderer.setSize(Math.round(850 * s), Math.round(580 * s), !1);
+      still = !1;
     },
     quality = (on) => {
       ((high = on), (renderer.shadowMap.enabled = sun.castShadow = on), crew.blobs(!on));
@@ -340,6 +341,10 @@ export function create(canvas, refs, onFail) {
       const ms = t - last;
       last = t;
       if (ms <= 0) return;
+      // 일시정지 중에는 시간도 카메라도 멈춰 있으므로 한 번만 그림
+      const paused = !!refs.stateRef.current.paused;
+      if (paused && still) return;
+      still = paused;
       frame(Math.min(0.05, ms / 1000));
       // 2초 평균이 두 번 이어서 초당 25장 미만이면 화질을 낮추고, 낮춘 뒤에도 15장 미만이면 2D로 돌아감
       ((sum += Math.min(ms, 400)), n++); // 탭 전환처럼 길게 끊긴 것은 0.4초짜리 한 장으로만 셈
@@ -354,7 +359,7 @@ export function create(canvas, refs, onFail) {
       resize: (s) => ((scale = s), size()),
       run(on) {
         (cancelAnimationFrame(raf), (raf = 0));
-        on && ((last = performance.now()), (n = sum = slow = 0), (raf = requestAnimationFrame(loop)));
+        on && ((last = performance.now()), (n = sum = slow = 0), (still = !1), (raf = requestAnimationFrame(loop)));
       },
     };
   quality(!0);
