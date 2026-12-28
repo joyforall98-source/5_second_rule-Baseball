@@ -24,6 +24,7 @@ for (let i = 0; i < N; i++) {
     P.step(0.02);
     Object.values(P.f).some((f, j) => Math.hypot(f.x - before[j][0], f.y - before[j][1]) > 3) && flag(`수비수 순간이동`, info);
   }
+  P.foul && !P.foulOut && bb.kind === `fly` && !(/net|seat/.test(P.foulHit) && P.foulAt > 0.5 && P.foulAt < P.fixedEnd && P.t < 9) && flag(`그물·관중석에 닿지 않은 뜬 파울`, info);
   let r = P.result(),
     total = outs + r.outsAdded,
     live = P.r.filter((x) => x.state !== `out` && x.state !== `scored`);

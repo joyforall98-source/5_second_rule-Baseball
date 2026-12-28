@@ -4,7 +4,7 @@
 // 좌표: sim (x, y, 높이 h) → three (x, h, -y). 홈 = 원점, 중견수 = -z, 1루 = +x
 import * as T from 'three';
 import { createBoard } from './board.js';
-/* global BB_BASES, BB_WALL_H, bbFence -- sim.js */
+/* global BB_BASES, BB_WALL_H, bbFence, bbFoulOff, bbNetH -- sim.js */
 
 const rad = Math.PI / 180,
   polar = (phi, s) => [Math.sin(phi * rad) * s, Math.cos(phi * rad) * s],
@@ -16,30 +16,10 @@ export const canvasTex = (w, h, draw) => {
   ((t.colorSpace = T.SRGBColorSpace), (t.anisotropy = 8));
   return t;
 };
-// 파울라인에서 관중석 벽까지의 거리: 폴대 쪽은 좁고 홈 쪽은 넓음 [파울라인 위 거리, 벽까지 거리]
-const OFF = [[0, 18], [20, 17.5], [50, 14.5], [75, 10], [90, 5], [98, 1]],
-  foulOff = (s) => {
-    for (let i = 1; i < OFF.length; i++)
-      if (s <= OFF[i][0]) {
-        const [a, p] = OFF[i - 1], [b, q] = OFF[i];
-        return p + ((q - p) * (s - a)) / (b - a);
-      }
-    return 1;
-  };
-// 벽 바깥으로 나간 거리(m). 음수면 경기장 안
-export function beyondWall(x, y) {
-  const d = Math.hypot(x, y), phi = Math.atan2(x, y) / rad;
-  if (Math.abs(phi) <= 45) return d - bbFence(phi);
-  const along = (Math.abs(x) + y) * Math.SQRT1_2, side = (Math.abs(x) - y) * Math.SQRT1_2;
-  return along > 0 ? side - foulOff(Math.min(98, along)) : d - 18;
-}
-// 관중석 경사면의 높이 (공이 관중석에 떨어지는 지점 계산용)
-export const standH = (x, y, out) => (Math.abs(Math.atan2(x, y)) <= 45 * rad ? 2.8 + Math.min(8.6, out) * 0.55 : 1.4 + Math.min(15, out) * 0.55);
-
 export function buildStadium(scene) {
   const fence = [], bowl = [];
   for (let a = -45; a <= 45; a += 1.5) fence.push(polar(a, bbFence(a)));
-  const side = (s) => [(s + foulOff(s)) * Math.SQRT1_2, (s - foulOff(s)) * Math.SQRT1_2];
+  const side = (s) => [(s + bbFoulOff(s)) * Math.SQRT1_2, (s - bbFoulOff(s)) * Math.SQRT1_2];
   for (let s = 98; s > 0; s -= 4) bowl.push(side(s));
   for (let a = 135; a <= 225; a += 7.5) bowl.push(polar(a, 18));
   for (let s = 2; s <= 98; s += 4) bowl.push([-side(s)[0], side(s)[1]]);
@@ -57,8 +37,8 @@ export function buildStadium(scene) {
     pts.forEach((p, i) => {
       i && (u += Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]));
       let v = 0;
-      prof.forEach(([o, h], j) => {
-        j && (v += Math.hypot(o - prof[j - 1][0], h - prof[j - 1][1]));
+      prof.map(([o, h]) => [o, h.call ? h(p) : h]).forEach(([o, h], j, q) => { // 높이는 자리마다 다르게 함수로도 줄 수 있음
+        j && (v += Math.hypot(o - q[j - 1][0], h - q[j - 1][1]));
         (pos.push(p[0] + n[i][0] * o, h, -(p[1] + n[i][1] * o)), uv.push(u, v));
         if (i && j) {
           const a = i * m + j, b = a - 1, c = a - m, d = c - 1;
@@ -250,6 +230,16 @@ export function buildStadium(scene) {
   for (let i = 0; i < deck.length; i += 2)
     truss.push([out3(deck, i, ut[0], ut[1] + 0.4), out3(deck, i, 18.6, ROOF[0][1] - 0.9), 0.16], [out3(deck, i, ut[0], ut[1] + 4), out3(deck, i, 17, ROOF[0][1] - 0.7), 0.12], [out3(deck, i, 22.5, ut[1] + 2.7), out3(deck, i, 22.5, ut[1] + 5.4), 0.1]);
   rods(truss, steel());
+
+  // ── 관중석 보호 그물: 높이는 파울 계산(sim.js)과 같음 ──
+  const guard = bowl.filter((p) => bbNetH(...p) > 0), topH = (p) => bbNetH(...p), poles = [],
+    mesh = tiled(canvasTex(64, 64, (g) => ((g.strokeStyle = '#10151c'), (g.lineWidth = 5), g.strokeRect(0, 0, 64, 64))), 0.42);
+  ribbon(guard, [[0.1, 1.25], [0.1, topH]], new T.MeshBasicMaterial({ map: mesh, transparent: !0, opacity: 0.6, depthWrite: !1 }));
+  guard.forEach((p, i) => {
+    i && poles.push([out3(guard, i - 1, 0.1, topH(guard[i - 1])), out3(guard, i, 0.1, topH(p)), 0.035]); // 위쪽 줄
+    (i % 4 === 0 || i === guard.length - 1) && poles.push([out3(guard, i, 0.15, 0.8), out3(guard, i, 0.15, topH(p) + 0.1), 0.08]);
+  });
+  rods(poles, lam({ color: '#39424e' }));
 
   // ── 폴대와 거리 표시 ──
   for (const s of [-1, 1]) (add(new T.CylinderGeometry(0.17, 0.17, 20, 8), lam({ color: '#f5b921' }), s * 69.4, 10, -69.4), (add(new T.PlaneGeometry(1.1, 14), lam({ color: '#f5b921', transparent: !0, opacity: 0.45, side: T.DoubleSide }), s * 68.9, 12.5, -69.9).rotation.y = (-s * Math.PI) / 4));

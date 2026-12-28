@@ -44,6 +44,30 @@ var BB_K = 4.4, // 필드 화면 1m = 4.4px (중앙 펜스 120m가 필드 위쪽
   // 펜스 거리: 파울폴 98m, 좌·우중간 약 114m, 중앙 120m
   bbFence = (phi) => 98 + 22 * Math.cos((Math.min(45, Math.abs(phi)) * Math.PI) / 90),
   BB_WALL_H = 3.6, // 펜스 높이(m). 이 높이 이상으로 넘어가야 홈런
+  // 파울라인에서 관중석 벽까지의 거리: 폴대 쪽은 좁고 홈 쪽은 넓음 [파울라인 위 거리, 벽까지 거리]
+  BB_FOUL_OFF = [[0, 18], [20, 17.5], [50, 14.5], [75, 10], [90, 5], [98, 1]],
+  bbFoulOff = (s) => {
+    let i = BB_FOUL_OFF.findIndex((p) => s <= p[0]);
+    if (i < 1) return i ? 1 : 18;
+    let [a, p] = BB_FOUL_OFF[i - 1],
+      [b, q] = BB_FOUL_OFF[i];
+    return p + ((q - p) * (s - a)) / (b - a);
+  },
+  // 벽 바깥으로 나간 거리(m). 음수면 경기장 안
+  bbBeyond = (x, y) => {
+    let d = Math.hypot(x, y),
+      phi = (Math.atan2(x, y) * 180) / Math.PI,
+      along = (Math.abs(x) + y) * Math.SQRT1_2;
+    if (Math.abs(phi) <= 45) return d - bbFence(phi);
+    return along > 0 ? (Math.abs(x) - y) * Math.SQRT1_2 - bbFoulOff(Math.min(98, along)) : d - 18;
+  },
+  // 관중석 경사면의 높이 (벽에서 out m 안쪽)
+  bbStandH = (x, y, out) => (Math.abs(Math.atan2(x, y)) <= Math.PI / 4 ? 2.8 + Math.min(8.6, out) * 0.55 : 1.4 + Math.min(15, out) * 0.55),
+  // 내야 관중석 앞 그물의 높이: 포수 뒤 11m, 베이스 쪽으로 갈수록 낮아져 파울라인 46m에서 끝남
+  bbNetH = (x, y) => {
+    let s = (Math.abs(x) + y) * Math.SQRT1_2;
+    return s > 46 || Math.abs(Math.atan2(x, y)) <= Math.PI / 4 ? 0 : 11 - (Math.max(0, s) * 5) / 46;
+  },
   BB_RELAY_MARGIN = 0.35; // 외야 → 홈·3루 직접 송구에 필요한 여유(초). 이보다 빠듯하면 내야로 중계
 
 var BB_SIM = (() => {
@@ -295,7 +319,31 @@ var BB_SIM = (() => {
         (arc({ x: 0, y: 0 }, L, 0, bb.T, H, 1, 2), (P.f[best.k].goal = L), (P.foulOut = best.k));
         return ((P.fixedEnd = bb.T + 0.8), wrap(P));
       }
-      return (arc({ x: 0, y: 0 }, L, 0, bb.T, H), (P.fixedEnd = Math.min(bb.T, 2.5) + 0.4), wrap(P));
+      if (st.demo) return (arc({ x: 0, y: 0 }, L, 0, bb.T, H), (P.fixedEnd = Math.min(bb.T, 2.5) + 0.4), wrap(P));
+      // 아무도 못 잡는 뜬 파울: 그물에 맞거나 관중석에 떨어질 때까지 날아감 (잡히는지는 위에서 이미 정해짐)
+      let back = R() < 0.4, // 뒤로 빗맞아 포수 뒤로
+        phi = Math.sign(bb.phi) * (back ? rnd(130, 178) : rnd(56, 95)),
+        wall = 15;
+      while (bbBeyond(at(phi, wall).x, at(phi, wall).y) < 0) wall += 0.5;
+      let D = wall + rnd(3, 13),
+        T = back ? rnd(1.4, 3.3) : 1.3 + D / 30 + rnd(0, 0.9),
+        t = 0,
+        p = { x: 0, y: 0, h: 1 };
+      P.bb = { ...bb, phi, D, T };
+      for (; ; t += 0.04) {
+        let u = t / T,
+          q = { ...at(phi, D * u), h: 1 - u + (9.8 * T * T * u * (1 - u)) / 2 },
+          out = bbBeyond(q.x, q.y);
+        if (out >= 0 && P.foulHit == null && q.h <= bbNetH(q.x, q.y)) P.foulHit = `net`;
+        else if (out >= 0 && q.h <= bbStandH(q.x, q.y, out) + 0.3) P.foulHit = `seat`;
+        else if (out >= 0) P.foulHit = ``; // 그물을 넘어감
+        if (P.foulHit) break;
+        ((p = q), track.push([t, p.x, p.y, p.h]));
+      }
+      P.foulAt = t;
+      // 그물에 맞은 공은 안쪽으로 조금 튀며 떨어지고, 관중석에 들어간 공은 거기서 멈춤
+      if (P.foulHit === `net`) for (let s = 0.08, h = p.h; h > 0; s += 0.08) track.push([t + s, p.x * (1 - 0.05 * s), p.y * (1 - 0.05 * s), (h = Math.max(0, p.h - 4.9 * s * s))]);
+      return ((P.fixedEnd = t + 1), wrap(P));
     }
 
     // ── 페어 타구: 누가 언제 어디서 공을 잡는지는 주자와 무관하게 먼저 계산 ──

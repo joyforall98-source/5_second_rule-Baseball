@@ -3,9 +3,10 @@
 // 경기 상태를 매 프레임 읽어 같은 장면을 3D로 그림 → 견제·도루·폭투·낫아웃·협살도 따로 만들 필요 없음.
 // 빌드: _src/3d/build3d.mjs → _src/view3d.js (build.py가 다른 파일과 함께 index.html에 합침)
 import * as T from 'three';
-import { buildStadium, beyondWall, standH, canvasTex } from './stadium.js';
+import { buildStadium, canvasTex } from './stadium.js';
 import * as K from './players.js';
-/* global BB_RIG, BB_BASES, BB_FIELD_M, BB_K, bbFromPx, bbAlign */
+import { arm } from './board.js';
+/* global BB_RIG, BB_BASES, BB_FIELD_M, BB_K, bbFromPx, bbAlign, bbBeyond, bbStandH, bbWho */
 
 const { L, solve, blend, mixJoints, add, sub, mul } = K,
   { PIT, seq } = BB_RIG,
@@ -20,7 +21,9 @@ const { L, solve, blend, mixJoints, add, sub, mul } = K,
   FIELD_CAM = { F: 890, oy: 262 },
   LEAD = 50, // 정타 타이밍에서 배트와 공이 만날 때까지(ms)
   BOX = 0.95, // 타자가 서는 곳 (플레이트 중심에서 m)
-  IDS = ['runner-t', 'runner-1', 'runner-2', 'runner-3'];
+  IDS = ['runner-t', 'runner-1', 'runner-2', 'runner-3'],
+  // 야수의 번호: 포수 2, 1루수 3 … 우익수 9 (야구의 수비 번호와 같음). 투수는 따로
+  POS_NO = { catcher: 2, 'inf-1b': 3, 'inf-2b': 4, 'inf-3b': 5, 'inf-ss': 6, 'out-lf': 7, 'out-cf': 8, 'out-rf': 9 };
 export { basesSvg } from './board.js';
 export const SPEED = 1.5; // 3D에서 타구·수비 재생 배속 (2D는 2배속)
 
@@ -57,7 +60,7 @@ export function create(canvas, refs, onFail) {
   // ── 상태 ──
   const Mx = new T.Matrix4(), past = [], bp = V(0, -9, 0), prev = V(0, 0, 0), eye = V(0, EYE.y, EYE.z), aim = V(0, EYE.y, -20), lens = { ...BAT_CAM },
     calm = matchMedia('(prefers-reduced-motion:reduce)');
-  let now = 0, fMen = {}, rMen = {}, mode = '', since = 0, swungAt = 0, wasSwung = !1, contactAt = null, bounce = null, stop = null, caughtAt = -9, held = null, tick = -1, kitNum = '', ballV = 0, firstBall = !0;
+  let now = 0, fMen = {}, rMen = {}, mode = '', since = 0, swungAt = 0, wasSwung = !1, contactAt = null, bounce = null, stop = null, caughtAt = -9, held = null, tick = -1, who = null, whoSim = null, ballV = 0, firstBall = !0;
 
   const mk = () => ({ dx: 0, dz: 1, ph: Math.random() * 6, run: 0, up: 0, thrAt: -9, thr: null }),
     // 2D 요소 → 좌표(m). 숨겨진 요소는 null
@@ -117,8 +120,8 @@ export function create(canvas, refs, onFail) {
       // 땅볼·착지 뒤 튀는 모습 (계산에서는 굴러가는 높이가 0)
       if (sim.bb.kind === 'ground') p.y += (sim.bb.bunt ? 0.35 : 0.85) * Math.exp(-1.5 * t) * Math.abs(Math.cos(t * 6.5));
       else if (!sim.ball.h && t > 0.1) ((bounce ??= t), (p.y += 2 * Math.exp(-2.4 * (t - bounce)) * Math.abs(Math.sin((t - bounce) * 5))));
-      const out = beyondWall(q.x, q.y); // 관중석에 떨어지면 거기서 멈춤
-      stop || (out > 0 && p.y < standH(q.x, q.y, out) + 0.3 && t > 0.3 && (stop = p.clone()));
+      const out = bbBeyond(q.x, q.y); // 관중석에 떨어지면 거기서 멈춤
+      stop || (out > 0 && p.y < bbStandH(q.x, q.y, out) + 0.3 && t > 0.3 && (stop = p.clone()));
       stop && p.copy(stop);
       contactAt && p.lerp(contactAt, Math.exp(-t * 9)); // 배트에 맞은 자리에서 출발
     }
@@ -127,7 +130,7 @@ export function create(canvas, refs, onFail) {
 
   // ── 야수 ──
   function fielders(e, sim, dt, field, pose0) {
-    const heldBy = sim ? (sim.ball.mode === 'held' ? sim.holder : null) : null, kit = K.KITS[1 - e.bat], shift = !field && e.align ? bbAlign(e.align) : null;
+    const heldBy = sim ? (sim.ball.mode === 'held' ? sim.holder : null) : null, team = 13 * (1 - e.bat), shift = !field && e.align ? bbAlign(e.align) : null;
     let ringN = rings.count;
     held = null;
     bang.visible = !1;
@@ -159,7 +162,7 @@ export function create(canvas, refs, onFail) {
       const mound = k === 'pitcher' ? clamp((2.4 - Math.hypot(m.x, m.z + 18.4)) / 1.4, 0, 1) * 0.25 : 0;
       if (eye.distanceTo(V(m.x, eye.y, m.z)) < 5) continue; // 카메라 바로 앞을 가리는 선수(타격 직후 포수)는 그리지 않음
       if (k === 'pitcher' && now - since < 0.3) J = mixJoints(solve(pose0.pit), J, (now - since) / 0.3); // 투구 동작에서 수비 자세로 이어짐
-      const W = crew.draw(J, { x: m.x, z: m.z, dx: m.dx, dz: m.dz, y: mound, look: look(m, 1.4) }, kit, !0);
+      const W = crew.draw(J, { x: m.x, z: m.z, dx: m.dx, dz: m.dz, y: mound, gear: k === 'catcher', look: look(m, 1.4) }, K.manOf(team + (k === 'pitcher' ? 9 + arm(e) : POS_NO[k] - 1)), !0);
       has && (held = W.fHand);
       if (!field) continue;
       (tag.position.set(m.x, mound + 2.25, m.z), (tag.visible = mode === 'field' && now - since > 0.7));
@@ -174,6 +177,8 @@ export function create(canvas, refs, onFail) {
 
   // ── 주자 ──
   function runners(e, sim, dt, field) {
+    (sim && sim === whoSim) || (who = bbWho(e)); // 플레이가 시작될 때의 주자 번호를 끝까지 씀
+    whoSim = sim;
     for (const id of IDS) runTags[id].visible = !1;
     for (const id of IDS.slice(1)) {
       const b = +id.slice(-1);
@@ -203,7 +208,7 @@ export function create(canvas, refs, onFail) {
     let J = solve(pose);
     from && (J = mixJoints(from.J, J, from.k));
     const face = from ? { dx: m.dx * from.k, dz: -1 + (m.dz + 1) * from.k } : m;
-    crew.draw(J, { x: m.x, z: m.z, dx: face.dx, dz: face.dz, flip: from?.flip && from.k < 0.5, num: id === 'runner-t', look: from ? null : look(m, 1.6) }, K.KITS[e.bat]);
+    crew.draw(J, { x: m.x, z: m.z, dx: face.dx, dz: face.dz, flip: from?.flip && from.k < 0.5, helmet: !0, look: from ? null : look(m, 1.6) }, id === 'runner-t' ? batter.kit || K.manOf(e.bat * 13) : K.manOf(e.bat * 13 + who[id.slice(-1) - 1] - 1));
     (runTags[id].position.set(m.x, 2.25, m.z), (runTags[id].visible = field && !from));
     field && !sim?.homeRun && refs.runnersRef.current[id].classList.contains('manual') && rings.setMatrixAt(rings.count++, Mx.makeTranslation(m.x, 0.05, m.z));
     return m;
@@ -211,8 +216,8 @@ export function create(canvas, refs, onFail) {
 
   // ── 타자 (rig.js 동작). 치고 나면 배트를 놓고 1루로 ──
   function batter(e, sim, dt, field, ps) {
-    sim || (batter.s = ps.hand === 'R' ? -1 : 1); // 친 뒤에는 다음 타자로 바뀌어도 그대로
-    const s = (batter.s ??= -1), o = { x: s * BOX, z: -0.15, dx: 0, dz: -1, flip: s > 0, num: !0, bat: !0 }, el = refs.runnersRef.current['runner-t'], q = field ? at(el) : null;
+    sim || ((batter.s = ps.hand === 'R' ? -1 : 1), (batter.kit = K.manOf(e.bat * 13 + (e.batterNumber || 1) - 1))); // 친 뒤에는 다음 타자로 바뀌어도 그대로
+    const s = (batter.s ??= -1), o = { x: s * BOX, z: -0.15, dx: 0, dz: -1, flip: s > 0, bat: !0, helmet: !0 }, el = refs.runnersRef.current['runner-t'], q = field ? at(el) : null;
     let pose = ps.bat;
     if (ps.batState === 'swing' || ps.batState === 'buntHit') {
       // 맞는 순간 배트가 공 높이·좌우를 지나가게 손 위치를 옮김
@@ -224,8 +229,8 @@ export function create(canvas, refs, onFail) {
     }
     e.pitch && (batter.P = e.pitch);
     const J = solve(pose), t = now - since;
-    ((crew.bat.visible = crew.num.visible = !0));
-    if (!q || (sim && (sim.foul || sim.t < 0.3)) || (!sim && t < 0.3)) return (delete rMen['runner-t'], void crew.draw(J, { ...o, look: look(o, 1.6) }, K.KITS[e.bat]));
+    (crew.bat.visible = !0);
+    if (!q || (sim && (sim.foul || sim.t < 0.3)) || (!sim && t < 0.3)) return (delete rMen['runner-t'], void crew.draw(J, { ...o, look: look(o, 1.6) }, batter.kit));
     const t1 = t - 0.3 / (sim ? SPEED : 1), k = clamp(t1 / 0.3, 0, 1), fall = clamp(t1 / 0.4, 0, 1);
     runner(e, sim, 'runner-t', { x: o.x + (q.x - o.x) * k, y: -o.z + (q.y + o.z) * k }, dt, !0, k < 1 ? { J, k, flip: o.flip } : null);
     (crew.bat.position.set(o.x + s * 0.5 * fall, 1.35 * (1 - fall * fall) + 0.035, 0.3 + fall * 0.5), crew.bat.rotation.set(0, 0.6 * s, 1.57 * s * (0.4 + 0.6 * fall)));
@@ -240,6 +245,10 @@ export function create(canvas, refs, onFail) {
       const a = calm.matches ? 0.4 : Math.sin(now * 0.12) * 0.9;
       // 메뉴·공수 교대: 외야 하늘에서 본 내야 관중석과 지붕. 경기 종료: 최종 점수가 뜬 전광판 쪽
       (e.gameOver ? (wantE.set(a * 14, 13, 13), wantA.set(-a * 10, 4, -60)) : (wantE.set(a * 46, 24, -104), wantA.set(-a * 8, 9, 6)), (ke = ka = 1.5));
+    } else if (sim?.foulAt) {
+      // 뜬 파울: 타자 건너편에서, 공이 날아가는 관중석 쪽을 봄
+      const a = (sim.bb.phi * Math.PI) / 180, far = Math.hypot(bp.x, bp.z), k = -10 + 0.4 * Math.max(0, far - 22);
+      (wantE.set(Math.sin(a) * k, 3.4 + 0.08 * far, -Math.cos(a) * k), wantA.set(bp.x, bp.y * 0.8 + 0.6, bp.z), (ke = 4));
     } else if (e.demo && !(sim && e.demo.phase === 'play')) (wantE.set(0, 46, 44), wantA.set(0, 0, -36), (ke = ka = 2.2)); // DEMO 고르기 전·결과: 수비 위치와 주자가 모두 보이는 높은 전경
     else {
       // 볼 곳 o와 함께 보여줄 곳 q(송구를 받을 자리·뛰는 주자)가 한 화면에 들어오게, 둘이 멀수록 뒤로·높이 물러남
@@ -294,22 +303,20 @@ export function create(canvas, refs, onFail) {
     batter(e, sim, step, field, ps);
     fielders(e, sim, step, field, ps);
     if (bat) {
-      const W = crew.draw(solve(ps.pit), { x: 0, y: 0.25, z: -18.4, dx: 0, dz: 1, look: V(0, -0.05, 1) }, K.KITS[1 - e.bat], !0);
+      const W = crew.draw(solve(ps.pit), { x: 0, y: 0.25, z: -18.4, dx: 0, dz: 1, look: V(0, -0.05, 1) }, K.manOf(13 * (1 - e.bat) + 9 + arm(e)), !0);
       ps.pitState !== 'release' && ((ball.visible = !0), bp.copy(W.bHand)); // 던지기 전에는 투수 손에
     }
     crew.end();
     rings.instanceMatrix.needsUpdate = !0;
     held && bp.copy(held);
-    const num = `${ps.num}-${e.bat}`;
-    num !== kitNum && ((kitNum = num), crew.setNumber(ps.num, K.KITS[e.bat].trim));
 
-    const cut = !was || (view !== was && (view === 'wide' || was === 'wide' || (view === 'bat' && eye.distanceTo(V(0, EYE.y, EYE.z)) > 9)));
+    const cut = !was || (view !== was && (view === 'wide' || was === 'wide' || (view === 'bat' && eye.distanceTo(V(0, EYE.y, EYE.z)) > 9) || (sim?.foulAt && Math.abs(sim.bb.phi) > 90))); // 포수 뒤로 가는 파울은 중계처럼 화면을 바꿈
     camera(e, sim, step, view, cut);
 
     // 공 크기: 멀어도 보이도록 거리에 따라 조금 키움
     const far = cam.position.distanceTo(bp), r = Math.max(0.055, far * 0.0044);
     (ball.position.copy(bp), ball.scale.setScalar(bat && ps.pitState !== 'release' ? 0.05 : r));
-    ((ballShadow.visible = ball.visible && beyondWall(bp.x, -bp.z) < 0), ballShadow.position.set(bp.x, 0.03, bp.z), ballShadow.scale.setScalar(r * (1.2 + bp.y * 0.03)));
+    ((ballShadow.visible = ball.visible && bbBeyond(bp.x, -bp.z) < 0), ballShadow.position.set(bp.x, 0.03, bp.z), ballShadow.scale.setScalar(r * (1.2 + bp.y * 0.03)));
     ball.visible && !held && (field || ps.pitState === 'release') ? step && past.unshift(bp.clone()) : (past.length = 0);
     past.length > TRAIL && past.pop();
     trail.count = past.length;

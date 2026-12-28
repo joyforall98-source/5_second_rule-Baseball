@@ -2,6 +2,7 @@
 //   왼쪽 후공(홈)·오른쪽 선공 타순, 가운데 홈팀 타자/투수, 위쪽 주자 그림과 상대 선수, 아래 12회 점수판(R·H·E·B), 오른쪽 아래 볼카운트
 // 표시하는 값은 모두 실제 경기 상태(stateRef)에서 나옴
 import * as T from 'three';
+import { portrait } from './portrait.js';
 
 // 누상 주자 그림 (100×80): 주자가 있는 베이스에 흰 원과 공격 팀 헬멧, 홈에는 공격 팀 타자. 전광판(canvas)과 상황판(svg)이 함께 씀
 // [경로, 채움색, 선 색, 선 굵기]
@@ -32,6 +33,9 @@ const KIND = [[/도루|견제|런다운|진루/, null], [/홈런/, '홈런'], [/
   short = (t) => { const k = KIND.find(([r]) => r.test(t)); return k ? k[1] : '아웃'; },
   HIT = /안타|루타|홈런/;
 
+// 투수는 팀마다 넷(선발 · 구원 둘 · 마무리)이 이닝에 따라 차례로 나옴. 그림·번호와 기록만 바뀌고 경기 능력은 같음
+export const arm = (e) => { const last = e.innings || 9; return (e.inning || 1) >= last ? 3 : Math.floor(((e.inning - 1) * 3) / (last - 1)); };
+
 export function createBoard(W = 1280, H = 720) {
   const c = document.createElement('canvas'), g = c.getContext('2d', { willReadFrequently: !0 }), tex = new T.CanvasTexture(c);
   ((c.width = W), (c.height = H), (tex.colorSpace = T.SRGBColorSpace), (tex.anisotropy = 8));
@@ -50,26 +54,15 @@ export function createBoard(W = 1280, H = 720) {
       }
       g.restore();
     },
-    // 선수 그림(가슴 위): 타자는 헬멧과 방망이, 투수는 모자와 공. cx = 가운데, by = 아래쪽 끝, k = 배율
-    bust = (cx, by, k, color, batter, x, y, w, h) => {
-      const p = (d, f, s, lw) => { const q = new Path2D(d); (f && ((g.fillStyle = f), g.fill(q)), s && ((g.strokeStyle = s), (g.lineWidth = lw), g.stroke(q))); };
-      (g.save(), g.beginPath(), g.rect(x, y, w, h), g.clip(), g.translate(cx, by), g.scale(k, k), (g.lineCap = 'round'));
-      batter && p('M62 -48L104 -232', null, '#d8a763', 13);
-      p('M-92 0C-92 -62 -60 -78 -24 -88H24C60 -78 92 -62 92 0Z', '#f3f5f9');
-      p('M-92 0C-92 -62 -72 -72 -52 -80L-44 0ZM92 0C92 -62 72 -72 52 -80L44 0Z', color);
-      p('M-24 -88L0 -58L24 -88', null, color, 6);
-      p('M-17 -112H17V-86Q0 -68 -17 -86Z', '#d79c73');
-      p('M-35 -146C-35 -100 -20 -90 0 -90S35 -100 35 -146Z', '#eebb93');
-      p('M-15 -133h9M8 -133h9', null, '#2b2320', 5);
-      p('M-7 -107q8 4 15 0', null, '#a8694a', 3.5);
-      p('M-41 -142C-43 -200 43 -200 41 -142Z', color);
-      p('M-38 -146H52Q62 -144 58 -137H-38Z', color);
-      p('M-38 -138H57', null, '#00000040', 4);
-      batter ? p('M-43 -150H-22V-112Q-34 -106 -42 -118Z', color) : (g.beginPath(), g.arc(76, -92, 17, 0, 7), (g.fillStyle = '#fff'), g.fill(), p('M66 -103q8 11 0 22M86 -103q-8 11 0 22', null, '#c0392b', 3));
-      batter && p('M50 -40l24 -10', null, '#eebb93', 26);
-      g.restore();
+    ROLE = ['선발 투수', '구원 투수', '구원 투수', '마무리 투수'],
+    from = [],
+    // 지금 투수의 [투구, 삼진, 안타, 볼넷] = 팀 기록 - 그 투수가 나올 때의 팀 기록
+    pitching = (e, k) => {
+      const t = e.teams[k], op = e.teams[1 - k], id = arm(e), sum = [t.np || 0, e.hitLog.filter((q) => q.team === 1 - k && /삼진/.test(q.hitType)).length, op.h, op.b];
+      (from[k]?.t === t && from[k].id === id) || (from[k] = { t, id, sum });
+      return sum.map((v, i) => v - from[k].sum[i]);
     },
-    side = (tm, k, x, e) => {
+    side = (tm, k, x, e, np) => {
       const on = e.bat === k;
       (box(x, 148, 268, 452, '#0c111b'), text(tm.name, x + 134, 188, 32, '#fff', 'center', 240));
       for (let i = 0; i < 9; i++) {
@@ -77,7 +70,7 @@ export function createBoard(W = 1280, H = 720) {
         now && grad(x, y, 268, 38, '#35b4ee', '#0b6fb8');
         (text(i + 1, x + 16, y + 30, 28, '#fff'), text(`${i + 1}번 타자`, x + 56, y + 30, 28, '#fff'), text(tm.lineup[i] === 'R' ? '우' : '좌', x + 252, y + 30, 28, now ? '#fff' : '#d8ee3a', 'right'));
       }
-      (!on && grad(x, 562, 268, 38, '#35b4ee', '#0b6fb8'), text('P', x + 16, 592, 28, '#fff'), text('투수', x + 56, 592, 28, '#fff'), text(tm.np || 0, x + 252, 592, 28, on ? '#d8ee3a' : '#fff', 'right'));
+      (!on && grad(x, 562, 268, 38, '#35b4ee', '#0b6fb8'), text('P', x + 16, 592, 28, '#fff'), text('투수', x + 56, 592, 28, '#fff'), text(np, x + 252, 592, 28, on ? '#d8ee3a' : '#fff', 'right'));
       ((g.fillStyle = '#fff'), g.beginPath(), g.arc(x + 178, 582, 10, 0, 7), g.fill());
     },
     emblem = (x) => (grad(x, 0, 268, 148, '#0d1730', '#1c3f86'), text('5초 룰', x + 134, 74, 54, '#fff', 'center', 240, 900), text('베이스볼 전략 교실', x + 134, 116, 25, '#8fd0ff', 'center', 240));
@@ -89,23 +82,23 @@ export function createBoard(W = 1280, H = 720) {
       (text('베이스볼 전략 교실', W / 2, 330, 124, '#fff', 'center', 1180, 900), text('PLAY BALL!', W / 2, 490, 96, '#ffd23f', 'center', 1100, 900));
     },
     game = (e) => {
-      const [away, home] = e.teams, log = (team, n) => e.hitLog.filter((q) => q.team === team && q.batter === n && short(q.hitType)), K = (team) => e.hitLog.filter((q) => q.team === team && /삼진/.test(q.hitType)).length, up = e.bat === 1, n = e.batterNumber, rec = log(e.bat, n), hits = rec.filter((q) => HIT.test(q.hitType)).length, rbi = rec.reduce((s, q) => s + (q.rbis || 0), 0), hand = e.lineup[n - 1] === 'R' ? '우타' : '좌타';
+      const [away, home] = e.teams, log = (team, n) => e.hitLog.filter((q) => q.team === team && q.batter === n && short(q.hitType)), pit = [pitching(e, 0), pitching(e, 1)], up = e.bat === 1, n = e.batterNumber, rec = log(e.bat, n), hits = rec.filter((q) => HIT.test(q.hitType)).length, rbi = rec.reduce((s, q) => s + (q.rbis || 0), 0), hand = e.lineup[n - 1] === 'R' ? '우타' : '좌타';
       box(0, 0, W, H, '#05070c');
-      (emblem(0), emblem(1012), side(home, 1, 0, e), side(away, 0, 1012, e));
+      (emblem(0), emblem(1012), side(home, 1, 0, e, pit[1][0]), side(away, 0, 1012, e, pit[0][0]));
       // 위쪽: 주자 그림과 상대 선수
       bases(e.baseStatus, TEAM[e.bat], 270, 2, 181, 144);
-      (grad(453, 2, 557, 144, '#4a5060', '#20242e'), box(498, 10, 108, 128, '#dfe5ee'), bust(552, 140, 0.62, TEAM[0], !up, 498, 10, 108, 128));
+      (grad(453, 2, 557, 144, '#4a5060', '#20242e'), box(498, 10, 108, 128, '#dfe5ee'), portrait(g, { x: 498, y: 10, w: 108, h: 128, cx: 552, by: 182, k: 0.72, color: TEAM[0], batter: !up, left: !up && hand === '좌타', id: up ? 9 + arm(e) : n - 1 }));
       [...(up ? '상대투수' : '상대타자')].forEach((t, i) => text(t, 475, 36 + i * 33, 24, '#fff', 'center'));
       const cell = (k, v, x, y) => (text(k, x, y, 25, '#dfe5ee'), box(x + 82, y - 25, 86, 32, '#0a0d13'), text(v, x + 125, y, 27, '#ecf23f', 'center', 80));
-      text(up ? `${away.name} 투수` : `${away.name} ${n}번 타자 (${hand})`, 624, 42, 32, '#fff', 'left', 370);
-      (up ? [['투구', away.np || 0], ['삼진', K(1)], ['안타', home.h], ['볼넷', home.b]] : [['타석', rec.length], ['안타', hits], ['타점', rbi], ['삼진', rec.filter((q) => /삼진/.test(q.hitType)).length]]).forEach(([k, v], i) => cell(k, v, 624 + (i % 2) * 190, 86 + (i >> 1) * 42));
+      text(up ? `${away.name} ${ROLE[arm(e)]}` : `${away.name} ${n}번 타자 (${hand})`, 624, 42, 32, '#fff', 'left', 370);
+      (up ? ['투구', '삼진', '안타', '볼넷'].map((t, i) => [t, pit[0][i]]) : [['타석', rec.length], ['안타', hits], ['타점', rbi], ['삼진', rec.filter((q) => /삼진/.test(q.hitType)).length]]).forEach(([k, v], i) => cell(k, v, 624 + (i % 2) * 190, 86 + (i >> 1) * 42));
       // 가운데: 홈팀 타자 또는 투수
       grad(270, 148, 740, 412, '#1f8fe0', '#0b3f97');
       ((g.fillStyle = '#ffffff17'), [0, 1, 2].forEach((i) => (g.beginPath(), g.moveTo(560 + i * 170, 560), g.lineTo(730 + i * 170, 148), g.lineTo(790 + i * 170, 148), g.lineTo(620 + i * 170, 560), g.fill())));
-      (box(1010, 148, 2, 412, '#05070c'), bust(430, 562, 1.86, TEAM[1], up, 270, 148, 330, 412));
-      (text(up ? `${n}번 타자` : '투수', 610, 250, 70, '#fff', 'left', 380, 900), text(up ? `${home.name} · ${hand}` : home.name, 612, 304, 36, '#cfeaff', 'left', 380));
+      (box(1010, 148, 2, 412, '#05070c'), portrait(g, { x: 270, y: 148, w: 330, h: 412, cx: 433, by: 563, k: 1.7, color: TEAM[1], batter: up, left: up && hand === '좌타', id: 13 + (up ? n - 1 : 9 + arm(e)) }));
+      (text(up ? `${n}번 타자` : ROLE[arm(e)], 610, 250, 70, '#fff', 'left', 380, 900), text(up ? `${home.name} · ${hand}` : home.name, 612, 304, 36, '#cfeaff', 'left', 380));
       (box(604, 330, 388, 44, '#12161f'), text(up ? '오늘 타자 기록' : '오늘 투수 기록', 622, 362, 28, '#fff'), box(604, 376, 388, 118, '#0a4f9ed9'));
-      (up ? [['타석', rec.length], ['안타', hits], ['타점', rbi], ['삼진', rec.filter((q) => /삼진/.test(q.hitType)).length]] : [['투구', home.np || 0], ['삼진', K(0)], ['안타', away.h], ['볼넷', away.b]]).forEach(([k, v], i) => cell(k, v, 620 + (i % 2) * 192, 420 + (i >> 1) * 52));
+      (up ? [['타석', rec.length], ['안타', hits], ['타점', rbi], ['삼진', rec.filter((q) => /삼진/.test(q.hitType)).length]] : ['투구', '삼진', '안타', '볼넷'].map((t, i) => [t, pit[1][i]])).forEach(([k, v], i) => cell(k, v, 620 + (i % 2) * 192, 420 + (i >> 1) * 52));
       // 지금 타자의 오늘 타석 결과
       grad(270, 560, 742, 40, '#2a3140', '#151a24');
       for (let i = 0; i < 6; i++) {

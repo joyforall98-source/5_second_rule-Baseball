@@ -4,6 +4,39 @@ var v = Object.fromEntries(BB_BASES.map((b, i) => [i, bbPx(b)])),
   // 두 화면 위치 p→q 사이 k(0~1) 지점, 요소를 그 위치에 놓기
   bbMix = (p, q, k) => ({ bottom: p.bottom + (q.bottom - p.bottom) * k, left: p.left + (q.left - p.left) * k }),
   bbPut = (el, q) => el && ((el.style.bottom = q.bottom + `px`), (el.style.left = q.left + `%`));
+// ── 파울 소리 ── 음원 파일 없이 브라우저 기능만 씀 (외부 전송 없음)
+// 호루라기: 2.5kHz 안팎의 소리를 구슬이 굴러가듯 1초에 34번 떨리게 함
+var bbWhistle = (a) => {
+    let t = a.currentTime + 0.02,
+      end = t + 0.55,
+      out = a.createGain(),
+      pea = a.createOscillator();
+    (out.gain.setValueAtTime(0, t), out.gain.linearRampToValueAtTime(0.2, t + 0.03), out.gain.setValueAtTime(0.2, end - 0.09), out.gain.linearRampToValueAtTime(0, end), out.connect(a.destination));
+    pea.frequency.value = 34;
+    for (let [hz, vol] of [[2480, 0.6], [2790, 0.3], [4960, 0.1]]) {
+      let o = a.createOscillator(),
+        g = a.createGain(),
+        bend = a.createGain(),
+        beat = a.createGain();
+      ((o.frequency.value = hz), (g.gain.value = vol), (bend.gain.value = 90), (beat.gain.value = vol * 0.45));
+      (pea.connect(bend).connect(o.frequency), pea.connect(beat).connect(g.gain), o.connect(g).connect(out), o.start(t), o.stop(end));
+    }
+    (pea.start(t), pea.stop(end));
+  },
+  bbVoices = () => window.speechSynthesis?.getVoices().sort((a, b) => b.localService - a.localService) || [], // 기기 안의 음성 먼저
+  // 파울: 호루라기. 공이 그물·관중석으로 갔으면(warn) 안내방송까지. 한국어 음성이 없는 기기는 영어로
+  bbFoulSound = (warn) => {
+    let C = window.AudioContext || window.webkitAudioContext;
+    C && ((bbFoulSound.a ||= new C()), bbFoulSound.a.resume(), bbWhistle(bbFoulSound.a));
+    let all = bbVoices(),
+      v = all.find((x) => /^ko/i.test(x.lang)) || all.find((x) => /^en/i.test(x.lang));
+    if (!warn || !v) return;
+    let u = new SpeechSynthesisUtterance(/^ko/i.test(v.lang) ? `파울 타구에 조심해 주시기 바랍니다.` : `Please watch out for foul balls.`);
+    ((u.voice = v), (u.lang = v.lang), speechSynthesis.cancel(), clearTimeout(bbFoulSound.t), (bbFoulSound.t = setTimeout(() => speechSynthesis.speak(u), 700)));
+  };
+bbVoices(); // 음성 목록을 미리 불러 둠
+// 1·2·3루 주자의 타순. 기록이 없으면(DEMO 등) 지금 타자 바로 앞 타자들로 봄
+var bbWho = (e) => [0, 1, 2].map((i) => e.who?.[i] || ((e.batterNumber + 16 - i) % 9) + 1);
 // 위에서 본 경기장 (필드 850×580px, 1m = BB_K px). 펜스·파울폴·내야를 실제 비율로 그림
 var BB_FIELD_SVG = (() => {
   let P = (m) => [425 + m.x * BB_K, 560 - m.y * BB_K],
@@ -427,9 +460,9 @@ function b() {
       let e = o.current;
       if (!e.halfBreak) return;
       ((e.halfBreak = null), e.half === `top` ? (e.half = `bottom`) : ((e.half = `top`), e.inning++), (e.bat = e.half === `top` ? 0 : 1), loadTeam());
-      ((e.outs = 0), (e.strikes = 0), (e.balls = 0), (e.baseStatus = [!1, !1, !1]), (e.tbRunner = null), (e.batPlan = null), (e.align = null));
+      ((e.outs = 0), (e.strikes = 0), (e.balls = 0), (e.baseStatus = [!1, !1, !1]), (e.who = null), (e.tbRunner = null), (e.batPlan = null), (e.align = null));
       // 승부치기: 직전 타순의 타자를 2루 주자로 두고 무사 2루에서 시작
-      e.inning > e.innings && ((e.baseStatus = [!1, !0, !1]), (e.tbRunner = e.batterNumber === 1 ? 9 : e.batterNumber - 1));
+      e.inning > e.innings && ((e.baseStatus = [!1, !0, !1]), (e.tbRunner = e.batterNumber === 1 ? 9 : e.batterNumber - 1), (e.who = [0, e.tbRunner, 0]));
       (re(), ae());
     },
     // 후공 팀이 마지막 이닝(연장 포함) 말에 앞서거나 콜드 점수 차가 되면 즉시 종료
@@ -464,8 +497,10 @@ function b() {
       else if (e.balls >= 4) {
         let t = e.baseStatus,
           n = t[0] && t[1] && t[2],
-          r = +!!n;
-        ((e.baseStatus = [!0, t[0] || t[1], (t[0] && t[1]) || t[2]]),
+          r = +!!n,
+          w = bbWho(e);
+        ((e.who = [e.batterNumber, w[t[0] ? 0 : 1], w[t[0] && t[1] ? 1 : 2]]),
+          (e.baseStatus = [!0, t[0] || t[1], (t[0] && t[1]) || t[2]]),
           (e.totalScore += r),
           (e.strikes = 0),
           (e.balls = 0),
@@ -510,12 +545,19 @@ function b() {
         errShown = !1,
         rdErrShown = !1,
         catchShown = !1,
+        foulShown = !1,
         fx = e.v3 || e.mode !== `DEMO`, // 포구 고리·공 가진 수비수 표시 (2D DEMO는 그대로)
         acc = 0, // 아직 진행하지 않은 시뮬레이션 시간(초)
         place = (el, x, yy) => {
           if (!el) return;
           let q = bbPx({ x, y: yy });
           ((el.style.bottom = q.bottom + `px`), (el.style.left = q.left + `%`));
+        },
+        foulCall = () => {
+          foulShown = !0;
+          (E(e.squeeze ? `파울 · 스퀴즈 실패` : `FOUL`, `#e67e22`),
+            (e.statusText = e.squeeze ? `번트 파울 · 스퀴즈 실패` : { net: `파울! 그물에 맞음`, seat: `파울! 관중석으로` }[P.foulHit] || `파울!`),
+            bbFoulSound(P.foulHit));
         },
         draw = () => {
           let vw = P.view(),
@@ -549,6 +591,8 @@ function b() {
             let errEl = i.current[P.rdErr];
             errEl && (errEl.classList.add(`err`), setTimeout(() => errEl.classList.remove(`err`), 1800));
           }
+          // 파울: 공이 그물에 맞거나 관중석에 들어간 순간 알림
+          !foulShown && P.t >= P.foulAt && foulCall();
           // 홈런: 담장을 넘는 순간 알리고, 주자들이 홈에 들어오는 장면은 계속 보여줌
           P.homeRun && !hrShown && P.t >= bb.T && ((hrShown = !0), E(`HOME RUN!`, `#f1c40f`), (e.statusText = `홈런! 주자들이 홈으로`));
           for (let rr of vw.runners) {
@@ -570,7 +614,7 @@ function b() {
             let k3 = bb.bunt && e.strikes === 2;
             (k3 && ((e.strikes = 3), (e.buntK = !0)),
               e.strikes < 2 && e.strikes++,
-              k3 || (e.squeeze ? E(`파울 · 스퀴즈 실패`, `#e67e22`) : E(`FOUL`, `#e67e22`), (e.statusText = e.squeeze ? `번트 파울 · 스퀴즈 실패` : `파울!`)),
+              k3 || foulShown || foulCall(),
               T());
             if (e.mode === `DEMO`) return void S(() => ((e.demo.phase = `result`), T()), 1200);
             next(k3 ? 0 : 700);
@@ -596,6 +640,7 @@ function b() {
           sim.rdErr && e.teams[1 - e.bat].e++; // 협살 중 송구 실책
           ((e.outs += sim.outsAdded),
             (e.totalScore += sim.runs),
+            (e.who = [1, 2, 3].map((b) => { let r = P.r.find((r) => r.s === b && r.state !== `out` && r.state !== `scored`); return r ? (r.from ? bbWho(e)[r.from - 1] : e.batterNumber) : 0; })),
             (e.baseStatus = e.outs >= 3 ? [!1, !1, !1] : sim.newBases),
             sim.runnerOnly || ((e.strikes = 0), (e.balls = 0)), // 도루·런다운은 볼카운트·타자 그대로
             E(sim.display, sim.color || `#c0392b`),
@@ -682,7 +727,8 @@ function b() {
         d.current &&= (clearInterval(d.current), null);
         let bs = e.baseStatus,
           runs = +!!bs[2];
-        ((e.baseStatus = [!1, bs[0], bs[1]]),
+        ((e.who = [0, ...bbWho(e)]),
+          (e.baseStatus = [!1, bs[0], bs[1]]),
           (e.totalScore += runs),
           (e.statusText = `${kind}로 주자 진루${runs ? ` · 1점 득점` : ``}`),
           e.hitLog.push({ batter: e.batterNumber, team: e.bat, hitType: `${kind}로 주자 진루`, rbis: 0, scoreAfter: e.totalScore, time: Date.now() }),
@@ -731,7 +777,8 @@ function b() {
         d.current &&= (clearInterval(d.current), null);
         let bs = e.baseStatus,
           runs = +!!bs[2];
-        ((e.baseStatus = [safe, bs[0], bs[1]]),
+        ((e.who = [e.batterNumber, ...bbWho(e)]),
+          (e.baseStatus = [safe, bs[0], bs[1]]),
           (e.totalScore += runs),
           (e.strikes = 0),
           (e.balls = 0),
@@ -1048,6 +1095,7 @@ function b() {
         (e.outs = 0),
         (e.totalScore = 0),
         (e.baseStatus = [!1, !1, !1]),
+        (e.who = null),
         (e.distanceText = `-`),
         (e.gameOver = !1),
         (e.pendingOutcome = null),
@@ -1260,6 +1308,7 @@ function b() {
         loadTeam(),
         (t.outs = c.outs),
         (t.baseStatus = [...c.bases]),
+        (t.who = null),
         (t.demo = { ci, vi, c, phase: `ask`, pick: null }),
         (t.demoSim = bbDemoSim(c, {})),
         (t.playballDisabled = !0),
