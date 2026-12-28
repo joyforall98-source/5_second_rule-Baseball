@@ -50,7 +50,7 @@ var BB_SIM = (() => {
   let R = Math.random,
     rnd = (a, b) => a + R() * (b - a),
     clamp = (v, a, b) => Math.max(a, Math.min(b, v)),
-    dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y),
+    dist = (a, b) => Math.sqrt((a.x - b.x) ** 2 + (a.y - b.y) ** 2), // Math.hypot보다 빠름 (한 플레이에 수천 번 부름)
     lerp = (a, b, f) => ({ x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f }),
     at = (phi, s) => ({
       x: Math.sin((phi * Math.PI) / 180) * s,
@@ -773,8 +773,9 @@ var BB_SIM = (() => {
           if (!f.goal || t < f.startAt) continue;
           let g = f.via || f.goal, // 거쳐 갈 지점(via)이 있으면 먼저 그곳으로
             dx = g.x - f.x,
-            dy = g.y - f.y,
-            d = Math.hypot(dx, dy),
+            dy = g.y - f.y;
+          if (!dx && !dy && !f.via) continue; // 이미 도착
+          let d = Math.sqrt(dx * dx + dy * dy),
             m = f.spd * h;
           d <= m ? ((f.x = g.x), (f.y = g.y), g === f.via && (f.via = null)) : ((f.x += (dx / d) * m), (f.y += (dy / d) * m));
         }
