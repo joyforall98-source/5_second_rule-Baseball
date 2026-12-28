@@ -1,11 +1,21 @@
-// 타구 결과 분포 점검:  node simtest.js [EASY|HARD] [타이밍오차ms]
+// 타구 결과 분포 점검:  node simtest.js [EASY|HARD] [타이밍오차ms] [스윙 수] [시드]
+// 시드를 주면 스윙마다 같은 난수를 써서, 수치 조정 전후를 2000번만으로도 비교할 수 있음 (없으면 매번 무작위)
 // 스윙 판정(app.js pe)과 같은 식으로 q·방향을 만든 뒤 sim.js로 결과를 집계합니다.
-const { BB_SIM } = require(`./sim.js`);
+const seed = +process.argv[5] || 0;
+let rs = 0;
+if (seed)
+  Math.random = () => {
+    let t = (rs = (rs + 0x6d2b79f5) | 0);
+    t = Math.imul(t ^ (t >>> 15), 1 | t);
+    t ^= t + Math.imul(t ^ (t >>> 7), 61 | t);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+const { BB_SIM } = require(`./sim.js`); // sim.js가 Math.random을 잡아 두므로 그 뒤에 읽음
 const SPEED = 1.8, // app.js의 재생 배속과 같게
   diff = process.argv[2] || `EASY`,
   sd = +(process.argv[3] || 45),
   win = diff === `HARD` ? 85 : 115,
-  N = 20000,
+  N = +process.argv[4] || 20000,
   gauss = () => Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random());
 let tally = {},
   inPlay = 0,
@@ -19,6 +29,7 @@ let tally = {},
   longPlays = 0;
 const add = (k) => (tally[k] = (tally[k] || 0) + 1);
 for (let i = 0; i < N; i++) {
+  rs = Math.imul(seed, 0x9e3779b1) ^ Math.imul(i + 1, 0x85ebca6b);
   let dt = gauss() * sd,
     adt = Math.abs(dt),
     off = Math.random() * 1.0; // 존 안 공만 친다고 가정
