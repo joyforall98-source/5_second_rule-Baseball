@@ -780,12 +780,13 @@ var BB_SIM = (() => {
         if (P.caught && r.tagIntent && !r.retouch) return ((r.tagIntent = !1), setTarget(r, r.from + 1), void (r.delay = 0.25));
         decide(r);
       },
-      tick = (h) => {
+      F = Object.values(P.f), // 수비수 목록 (매 틱 이름으로 찾지 않게)
+      // quiet: 끝까지 한 번에 돌릴 때는 날아가는 공의 위치를 계산하지 않음 (판정에 안 쓰임, runToEnd가 마지막에 한 번 맞춤)
+      tick = (h, quiet) => {
         P.t += h;
         let t = P.t;
         // 수비수 이동
-        for (let k in P.f) {
-          let f = P.f[k];
+        for (let f of F) {
           if (!f.goal || t < f.startAt) continue;
           let g = f.via || f.goal, // 거쳐 갈 지점(via)이 있으면 먼저 그곳으로
             dx = g.x - f.x,
@@ -798,7 +799,7 @@ var BB_SIM = (() => {
         // 공
         let b = P.ball;
         if (b.mode === `track`) {
-          let s = sample(b.track, t);
+          let s = quiet ? null : sample(b.track, t);
           s && ((b.x = s[1]), (b.y = s[2]), (b.h = s[3]));
           if (!P.landed && t >= P.landT) {
             P.landed = !0;
@@ -916,7 +917,10 @@ var BB_SIM = (() => {
       for (let left = dt; left > 1e-9 && !P.done; left -= 0.02) tick(Math.min(0.02, left));
     };
     P.runToEnd = () => {
-      while (!P.done) tick(0.02);
+      while (!P.done) tick(0.02, !0);
+      let b = P.ball,
+        s = b.mode === `track` && sample(b.track, P.t);
+      s && ((b.x = s[1]), (b.y = s[2]), (b.h = s[3]));
       return P;
     };
     P.live = (id) => {
