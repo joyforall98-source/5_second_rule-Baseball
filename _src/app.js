@@ -4,7 +4,13 @@ var v = Object.fromEntries(BB_BASES.map((b, i) => [i, bbPx(b)])),
   // 두 화면 위치 p→q 사이 k(0~1) 지점, 요소를 그 위치에 놓기
   bbMix = (p, q, k) => ({ bottom: p.bottom + (q.bottom - p.bottom) * k, left: p.left + (q.left - p.left) * k }),
   bbPut = (el, q) => el && ((el.style.bottom = q.bottom + `px`), (el.style.left = q.left + `%`));
-// ── 파울 소리 ── 음원 파일 없이 브라우저 기능만 씀 (외부 전송 없음)
+// 설정 저장(화면 3D/2D, 소리). 저장소를 막아 둔 기기에서는 기억만 못 함
+var bbStore = (v, key = `bbView`) => {
+  try {
+    return v ? localStorage.setItem(key, v) : localStorage.getItem(key);
+  } catch {}
+};
+// ── 소리 ── 음원 파일 없이 브라우저 기능만 씀 (외부 전송 없음)
 // 호루라기: 2.5kHz 안팎의 소리를 구슬이 굴러가듯 1초에 34번 떨리게 함
 var bbWhistle = (a) => {
     let t = a.currentTime + 0.02,
@@ -24,15 +30,46 @@ var bbWhistle = (a) => {
     (pea.start(t), pea.stop(end));
   },
   bbVoices = () => window.speechSynthesis?.getVoices().sort((a, b) => b.localService - a.localService) || [], // 기기 안의 음성 먼저
-  // 파울: 호루라기. 공이 그물·관중석으로 갔으면(warn) 안내방송까지. 한국어 음성이 없는 기기는 영어로
+  bbSound = { on: bbStore(null, `bbSound`) !== `off`, q: [], t: 0 },
+  // 말 멈춤 (일시정지·메뉴·소리 끔)
+  bbHush = () => (clearTimeout(bbSound.t), (bbSound.t = 0), (bbSound.q = []), window.speechSynthesis?.cancel()),
+  // 화면에 뜨는 판정 글을 읽기 좋은 말로: 태그·괄호·화살표를 없애고 영어 판정은 우리말로
+  bbSpoken = (raw) =>
+    raw
+      .replace(/<[^>]+>/g, ` `)
+      .replace(/OUT!(.*?)( 아웃)?\)?\s*$/, `아웃!$1`)
+      .replace(`SAFE!`, `세이프!`)
+      .replace(`HOME RUN!`, `홈런!`)
+      .replace(`STRIKE`, `스트라이크!`)
+      .replace(`BALL`, `볼!`)
+      .replace(/(\d)m\b/g, `$1미터`)
+      .replace(/[()]/g, ``)
+      .replace(/\s*[→·]\s*/g, `, `)
+      .replace(/\s+/g, ` `)
+      .trim(),
+  bbTeam = (n) => ({ 나: `우리 팀`, CPU: `상대 팀`, P1: `플레이어 1`, P2: `플레이어 2` })[n] || n,
+  // 말하기. how: cut 하던 말을 끊고 바로(판정) · queue 이어서(안내)
+  // 한국어 음성이 없는 기기는 영어 판정(STRIKE, OUT! …)만 읽음
+  bbSay = (raw, how = `cut`, wait = 60) => {
+    let s = window.speechSynthesis,
+      all = bbVoices(),
+      ko = all.find((x) => /^ko/i.test(x.lang)),
+      v = ko || all.find((x) => /^en/i.test(x.lang)),
+      text = ko ? bbSpoken(raw) : (raw.match(/^[A-Z][A-Za-z !]+/) || [])[0],
+      busy = s && (s.speaking || s.pending || bbSound.t);
+    if (!s || !bbSound.on || !v || !text) return;
+    how === `cut` && busy && bbHush();
+    let u = new SpeechSynthesisUtterance(text);
+    ((u.voice = v), (u.lang = v.lang), (u.rate = 1.1), how !== `queue` && /^(스트|볼|아웃|세이프|플레이)/.test(text) && ((u.pitch = 0.75), (u.rate = 1.35))); // 심판은 낮고 빠르게
+    (bbSound.q.push(u), clearTimeout(bbSound.t));
+    bbSound.t = setTimeout(() => ((bbSound.t = 0), bbSound.q.splice(0).forEach((x) => s.speak(x))), wait);
+  },
+  // 파울: 호루라기. 공이 그물·관중석으로 갔으면(warn) 안내방송까지
   bbFoulSound = (warn) => {
     let C = window.AudioContext || window.webkitAudioContext;
-    C && ((bbFoulSound.a ||= new C()), bbFoulSound.a.resume(), bbWhistle(bbFoulSound.a));
-    let all = bbVoices(),
-      v = all.find((x) => /^ko/i.test(x.lang)) || all.find((x) => /^en/i.test(x.lang));
-    if (!warn || !v) return;
-    let u = new SpeechSynthesisUtterance(/^ko/i.test(v.lang) ? `파울 타구에 조심해 주시기 바랍니다.` : `Please watch out for foul balls.`);
-    ((u.voice = v), (u.lang = v.lang), speechSynthesis.cancel(), clearTimeout(bbFoulSound.t), (bbFoulSound.t = setTimeout(() => speechSynthesis.speak(u), 700)));
+    if (!bbSound.on) return;
+    C && ((bbSound.a ||= new C()), bbSound.a.resume(), bbWhistle(bbSound.a));
+    warn && bbSay(bbVoices().some((x) => /^ko/i.test(x.lang)) ? `파울 타구에 조심해 주시기 바랍니다.` : `Please watch out for foul balls`, `cut`, 700);
   };
 bbVoices(); // 음성 목록을 미리 불러 둠
 // 1·2·3루 주자의 타순. 기록이 없으면(DEMO 등) 지금 타자 바로 앞 타자들로 봄
@@ -295,6 +332,7 @@ function b() {
     E = (0, _.useCallback)(
       (e, t) => {
         let n = o.current;
+        /^(FOUL|파울)/.test(e) || bbSay(e); // 화면에 뜨는 판정을 그대로 읽음 (파울은 호루라기)
         ((n.result = { text: e, color: t, visible: !0 }),
           T(),
           b.current && clearTimeout(b.current),
@@ -370,6 +408,7 @@ function b() {
         cpuBat = e.mode !== `DEMO` && e.bat === e.cpu;
       // 리드·견제 횟수: 누상이 바뀌면 초기화. 컴퓨터 주자는 누상이 바뀌거나 새 타석마다 리드를 무작위(짧게 25 · 보통 50 · 넓게 25%)로
       e.leadKey !== key && ((e.leads = [0, 0, 0]), (e.pickN = [0, 0, 0]), (e.leadKey = key));
+      e.difficulty && e.mode !== `DEMO` && e.saidBat !== bk && ((e.saidBat = bk), bbSay(`${e.batterNumber}번 타자.`, `queue`));
       e.leadBat !== bk && ((e.pickN = [0, 0, 0]), (e.leadBat = bk), (e.leadRoll = null)); // 견제 횟수는 타석마다
       cpuBat && e.leadRoll !== key + bk && ((e.leads = e.baseStatus.map((on) => (on ? [-1, 0, 0, 1][Math.floor(Math.random() * 4)] : 0))), (e.leadRoll = key + bk));
       ((e.fieldView = `catcher-view`),
@@ -415,6 +454,7 @@ function b() {
       let e = o.current;
       saveHalf();
       let [aw, hm] = e.teams.map((tm) => tm.runs);
+      bbSay(`경기 종료. ${Math.max(aw, hm)} 대 ${Math.min(aw, hm)}, ${aw === hm ? `무승부` : `${bbTeam(e.teams[+(hm > aw)].name)} 승리`}입니다.`, `queue`);
       return (
         C(),
         (e.gameOver = !0),
@@ -443,6 +483,7 @@ function b() {
       let nInn = e.half === `top` ? inn : inn + 1,
         nHalf = e.half === `top` ? `bottom` : `top`,
         nBat = nHalf === `top` ? 0 : 1;
+      bbSay(`공수 교대. ${nInn}회${nHalf === `top` ? `초` : `말`}, ${bbTeam(e.teams[nBat].name)} 공격입니다.${nInn > e.innings ? ` 연장 승부치기, 무사 2루에서 시작합니다.` : ``}`, `queue`);
       return (
         (e.halfBreak = {
           title: `3아웃! 공수 교대`,
@@ -463,6 +504,9 @@ function b() {
       ((e.outs = 0), (e.strikes = 0), (e.balls = 0), (e.baseStatus = [!1, !1, !1]), (e.who = null), (e.tbRunner = null), (e.batPlan = null), (e.align = null));
       // 승부치기: 직전 타순의 타자를 2루 주자로 두고 무사 2루에서 시작
       e.inning > e.innings && ((e.baseStatus = [!1, !0, !1]), (e.tbRunner = e.batterNumber === 1 ? 9 : e.batterNumber - 1), (e.who = [0, e.tbRunner, 0]));
+      // 새 투수가 나오는 회면 알림 (전광판 그림·번호와 같음)
+      let no = BB_3D.pitcherNo(e, 1 - e.bat);
+      e.inning > 1 && no !== BB_3D.pitcherNo({ ...e, inning: e.inning - 1 }, 1 - e.bat) && bbSay(`투수 교체. ${no}번 투수.`, `queue`);
       (re(), ae());
     },
     // 후공 팀이 마지막 이닝(연장 포함) 말에 앞서거나 콜드 점수 차가 되면 즉시 종료
@@ -813,6 +857,7 @@ function b() {
               (e.swingFeedback = { text: `BALL`, color: `#2ecc71` })),
         P &&
           (e.pitchInfo = `${P.name} ${P.kmh}km/h · ${P.isStrike ? `스트라이크존` : `볼`}`),
+        bbSay(e.swingMiss || e.pitchType === `strike` ? `STRIKE` : `BALL`), // 삼진·볼넷이면 바로 뒤의 판정이 대신함
         hbp && ((e.hbp = !0), (e.balls = 4), (e.swingFeedback = { text: `몸에 맞는 공`, color: `#e67e22` })),
         (e.fieldView = `catcher-view`),
         T());
@@ -1088,7 +1133,7 @@ function b() {
         }, 1200)));
     }, [S, T]),
     me = (0, _.useCallback)(() => {
-      C();
+      (C(), bbHush());
       let e = o.current;
       ((e.strikes = 0),
         (e.balls = 0),
@@ -1165,6 +1210,7 @@ function b() {
     ),
     _e = (0, _.useCallback)(() => {
       let e = o.current;
+      bbHush();
       if (!(e.gameOver || e.paused)) {
         if ((bvRef.current.rig?.pause(!0), (e.paused = !0), m.current)) {
           let e = Date.now() - g.current;
@@ -1391,6 +1437,8 @@ function b() {
             Object.assign(tm, { runs: k ? n : n + gap, h: (k ? n : n + gap) + rint(2, 5), e: rint(0, 1), b: rint(0, 3) }),
           ),
         loadTeam(),
+        (t.saidBat = null),
+        bbSay(tga ? `9회말, ${gap}점 차. 플레이 볼!` : `플레이 볼!`),
         ae(),
         T());
     },
@@ -2225,8 +2273,22 @@ function ae({
         }),
         (0, S.jsx)(`button`, { className: `bb-btn bb-btn-home bb-pause-resume`, onClick: () => setHelp(!help), children: `❓ How To Play` }),
         (0, S.jsx)(`button`, { className: `bb-btn bb-btn-home bb-pause-resume`, onClick: toggle3, children: bbView3Label(want3) }),
+        (0, S.jsx)(SoundButton, { cls: `bb-btn-home bb-pause-resume` }),
       ],
     }),
+  });
+}
+// 소리 켜기/끄기 (첫 화면·일시정지)
+function SoundButton({ cls }) {
+  let [on, set] = (0, _.useState)(bbSound.on);
+  return (0, S.jsx)(`button`, {
+    className: `bb-btn ${cls}`,
+    "aria-pressed": on,
+    onClick: () => {
+      ((bbSound.on = !on), bbStore(on ? `off` : `on`, `bbSound`), set(!on));
+      on ? bbHush() : bbSay(`소리를 켰습니다.`);
+    },
+    children: on ? `🔊 소리: 켜짐 (누르면 끔)` : `🔇 소리: 꺼짐 (누르면 켬)`,
   });
 }
 // 타격 작전 (사람 타자): win 타이밍 허용 배율, q 타구 질 보정, lat 방향(+는 당겨치는 쪽)
@@ -2305,6 +2367,7 @@ function oe({ visible: e, onSelect: t, initStep, want3, toggle3 }) {
         btn(`📘 DEMO MODE · 전략 배우기`, () => setStep(`demo`)),
         btn(`❓ How To Play`, () => setStep(`help`), `bb-btn-home`),
         btn(bbView3Label(want3), toggle3, `bb-btn-home`),
+        (0, S.jsx)(SoundButton, { cls: `bb-btn-home` }, `sound`),
       ],
       real: [
         btn(`🔥 Turn The Game Around`, () => pick(`mode`, `TGA`), `bb-btn-swing`),
@@ -2481,13 +2544,7 @@ function BatView({
     ],
   });
 }
-// 화면 방식(3D/2D) 저장. 저장소를 막아 둔 기기에서는 기억만 못 함
-var bbStore = (v) => {
-    try {
-      return v ? localStorage.setItem(`bbView`, v) : localStorage.getItem(`bbView`);
-    } catch {}
-  },
-  bbView3Label = (on) => `🖥️ 경기 화면: ${on ? `3D` : `2D`} (누르면 ${on ? `2D` : `3D`})`;
+var bbView3Label = (on) => `🖥️ 경기 화면: ${on ? `3D` : `2D`} (누르면 ${on ? `2D` : `3D`})`;
 var se = 850,
   O = 580,
   k = 90;
