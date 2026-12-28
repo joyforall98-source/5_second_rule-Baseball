@@ -967,6 +967,7 @@ function b() {
         e.pitchSel.zone // 코스까지 고른 때만 사람 투구 (구종은 공수 교대 뒤에도 남아 있음)
           ? bbMakePitch(e.difficulty === `HARD`, e.pitchSel)
           : bbGenPitch(e.difficulty === `HARD`, e.mode === `TGA` ? BB_TGA[e.difficulty].strike : null);
+      e.teams[1 - e.bat].np = (e.teams[1 - e.bat].np || 0) + 1; // 투구 수 (전광판)
       ((e.awaitPitch = !1), (e.thrown = !0), (e.pitchSel = { type: e.pitchSel.type, zone: null, out: !1 }), bvRef.current.rig?.pitcher(`windup`));
       ((e.pitch = P),
         (e.pitchType = P.isStrike ? `strike` : `ball`),
@@ -1629,21 +1630,12 @@ function ee({
           }),
           // 공격 팀 타순 (경기 내내 고정)
           teams[bat] && (0, S.jsx)(LineupCard, { team: teams[bat], current: s }),
-          (0, S.jsxs)(`div`, {
+          (0, S.jsx)(`div`, {
             className: `bb-tv-diamond`,
             role: `img`,
             "aria-label": `주자: ${[1, 2, 3].filter((b) => n[b - 1]).map((b) => `${b}루`).join(`, `) || `없음`}`,
-            children: [
-              (0, S.jsx)(`div`, {
-                className: `bb-tv-base bb-tv-2b${n[1] ? ` active` : ``}`,
-              }),
-              (0, S.jsx)(`div`, {
-                className: `bb-tv-base bb-tv-1b${n[0] ? ` active` : ``}`,
-              }),
-              (0, S.jsx)(`div`, {
-                className: `bb-tv-base bb-tv-3b${n[2] ? ` active` : ``}`,
-              }),
-            ],
+            // 전광판과 같은 그림: 주자가 있는 베이스에 공격 팀 헬멧
+            dangerouslySetInnerHTML: { __html: `<svg viewBox="0 0 100 80">${BB_3D.basesSvg(n, bat)}</svg>` },
           }),
           (0, S.jsxs)(`div`, {
             className: `bb-count-panel`,

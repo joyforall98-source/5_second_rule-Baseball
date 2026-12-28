@@ -12,7 +12,9 @@
 /* ── 상황판 압축: 다이아몬드와 볼카운트를 가로로 배치 (우타자 시야 확보) ── */
 .bb-hud{display:grid;grid-template-columns:auto 1fr;column-gap:16px;align-items:center;padding:12px 16px}
 .bb-hud > div:not(.bb-tv-diamond):not(.bb-count-panel){grid-column:1/-1}
-.bb-hud .bb-tv-diamond{margin:8px 4px 0}
+/* 누상 주자: 대구삼성라이온즈파크 전광판 방식의 작은 야구장 그림 (board.js basesArt) */
+.bb-hud .bb-tv-diamond{margin:8px 0 0;width:104px;height:83px}
+.bb-tv-diamond svg{display:block;width:100%;height:100%;border-radius:6px}
 .bb-hud .bb-count-panel{margin-top:8px}
 
 /* ── 포수 뒤 타격 시점 (BatView) ── */

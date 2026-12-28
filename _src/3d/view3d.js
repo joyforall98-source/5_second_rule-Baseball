@@ -21,6 +21,7 @@ const { L, solve, blend, mixJoints, add, sub, mul } = K,
   LEAD = 50, // 정타 타이밍에서 배트와 공이 만날 때까지(ms)
   BOX = 0.95, // 타자가 서는 곳 (플레이트 중심에서 m)
   IDS = ['runner-t', 'runner-1', 'runner-2', 'runner-3'];
+export { basesSvg } from './board.js';
 export const SPEED = 1.5; // 3D에서 타구·수비 재생 배속 (2D는 2배속)
 
 export function create(canvas, refs, onFail) {
@@ -56,7 +57,7 @@ export function create(canvas, refs, onFail) {
   // ── 상태 ──
   const Mx = new T.Matrix4(), past = [], bp = V(0, -9, 0), prev = V(0, 0, 0), eye = V(0, EYE.y, EYE.z), aim = V(0, EYE.y, -20), lens = { ...BAT_CAM },
     calm = matchMedia('(prefers-reduced-motion:reduce)');
-  let now = 0, fMen = {}, rMen = {}, mode = '', since = 0, swungAt = 0, wasSwung = !1, contactAt = null, bounce = null, stop = null, caughtAt = -9, held = null, boardTxt = '', kitNum = '', ballV = 0, firstBall = !0;
+  let now = 0, fMen = {}, rMen = {}, mode = '', since = 0, swungAt = 0, wasSwung = !1, contactAt = null, bounce = null, stop = null, caughtAt = -9, held = null, tick = -1, kitNum = '', ballV = 0, firstBall = !0;
 
   const mk = () => ({ dx: 0, dz: 1, ph: Math.random() * 6, run: 0, up: 0, thrAt: -9, thr: null }),
     // 2D 요소 → 좌표(m). 숨겨진 요소는 null
@@ -161,7 +162,7 @@ export function create(canvas, refs, onFail) {
       const W = crew.draw(J, { x: m.x, z: m.z, dx: m.dx, dz: m.dz, y: mound, look: look(m, 1.4) }, kit, !0);
       has && (held = W.fHand);
       if (!field) continue;
-      (tag.position.set(m.x, mound + 2.25, m.z), (tag.visible = now - since > 0.7));
+      (tag.position.set(m.x, mound + 2.25, m.z), (tag.visible = mode === 'field' && now - since > 0.7));
       el.classList.contains('hold') && rings.setMatrixAt(ringN++, Mx.makeTranslation(m.x, 0.05 + mound, m.z));
       if (el.classList.contains('catch')) (now - caughtAt > 1 && (caughtAt = now), pulse.position.set(m.x, 0.06, m.z));
       el.classList.contains('err') && ((bang.visible = !0), bang.position.set(m.x, 2.75, m.z));
@@ -237,7 +238,8 @@ export function create(canvas, refs, onFail) {
     if (view === 'bat') (wantE.set(0, EYE.y, EYE.z), wantA.set(0, EYE.y, -20), (L2 = BAT_CAM), (ke = ka = 6));
     else if (view === 'wide') {
       const a = calm.matches ? 0.4 : Math.sin(now * 0.12) * 0.9;
-      (wantE.set(a * 14, 13, 13), wantA.set(-a * 10, 4, -60), (ke = ka = 1.5));
+      // 메뉴·공수 교대: 외야 하늘에서 본 내야 관중석과 지붕. 경기 종료: 최종 점수가 뜬 전광판 쪽
+      (e.gameOver ? (wantE.set(a * 14, 13, 13), wantA.set(-a * 10, 4, -60)) : (wantE.set(a * 46, 24, -104), wantA.set(-a * 8, 9, 6)), (ke = ka = 1.5));
     } else if (e.demo && !(sim && e.demo.phase === 'play')) (wantE.set(0, 46, 44), wantA.set(0, 0, -36), (ke = ka = 2.2)); // DEMO 고르기 전·결과: 수비 위치와 주자가 모두 보이는 높은 전경
     else {
       // 볼 곳 o와 함께 보여줄 곳 q(송구를 받을 자리·뛰는 주자)가 한 화면에 들어오게, 둘이 멀수록 뒤로·높이 물러남
@@ -314,10 +316,7 @@ export function create(canvas, refs, onFail) {
     past.forEach((q, i) => ((q.r = r * (1 - i / TRAIL)), trail.setMatrixAt(i, Mx.makeScale(q.r, q.r, q.r).setPosition(q))));
     trail.instanceMatrix.needsUpdate = !0;
 
-    // 전광판
-    const t = e.teams, s0 = t[0] && (e.bat === 0 ? e.totalScore : t[0].runs), s1 = t[1] && (e.bat === 1 ? e.totalScore : t[1].runs),
-      txt = t.length ? `${t[0].name}  ${s0} : ${s1}  ${t[1].name}|${e.inning}회${e.half === 'top' ? '초' : '말'} · ${e.outs}아웃` : '베이스볼 전략 교실|플레이볼!';
-    txt !== boardTxt && ((boardTxt = txt), stadium.board(...txt.split('|')));
+    ++tick % 6 || (past.length && ballV > 4) || stadium.update(e); // 전광판: 다시 그리는 데 시간이 들어, 공이 날아가는 동안은 미룸
 
     // 그림자는 보고 있는 곳 주변만 (한 칸 단위로 옮겨 떨림을 막음)
     const fx = view === 'field' ? Math.round(aim.x / 2) * 2 : 0, fz = view === 'field' ? Math.round(aim.z / 2) * 2 : -9;
@@ -332,7 +331,7 @@ export function create(canvas, refs, onFail) {
       renderer.setSize(Math.round(850 * s), Math.round(580 * s), !1);
     },
     quality = (on) => {
-      ((high = on), (renderer.shadowMap.enabled = sun.castShadow = on), crew.blobs(!on));
+      ((high = on), (renderer.shadowMap.enabled = sun.castShadow = on), crew.blobs(!on), stadium.lite(!on));
       (scene.traverse((o) => o.material && (o.material.needsUpdate = !0)), size());
     },
     loop = (t) => {
