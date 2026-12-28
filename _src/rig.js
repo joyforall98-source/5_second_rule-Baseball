@@ -357,10 +357,12 @@ var BB_RIG = (() => {
       PIT_STYLE = { jersey: `#d9dce2`, pants: `#cfd3da`, socks: `#1b2944`, belt: `#1b2944`, sleeve: `#d9dce2`, under: `#1b2944`, skin: `#d7a77c`, glove: `#d7a77c`, fGlove: `#7a4a1f`, fGloveR: 0.09, helmet: `#1b2944`, headR: 0.11, num: null, trail: [] };
 
     let raf = 0,
+      still = !1,
       visible = !0,
       frame = () => {
         raf = requestAnimationFrame(frame);
-        if (!visible) return;
+        if (!visible || (paused && still)) return;
+        still = paused; // 일시정지 중에는 한 번만 그림
         let t = clock();
         // 투수
         (gp.setTransform(dpr, 0, 0, dpr, 0, 0), gp.clearRect(0, 0, 850, 580));
@@ -399,6 +401,7 @@ var BB_RIG = (() => {
       },
       setVisible(v) {
         visible = v;
+        still = !1;
       },
       setFast(v) {
         bat.fast = v;
