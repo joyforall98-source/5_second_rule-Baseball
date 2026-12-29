@@ -18,6 +18,10 @@ export const skinOf = (id) => SKIN[LOOKS[id][0]], // 3D 선수의 피부색도 �
   hairOf = (id) => HAIR[LOOKS[id][1]],
   // 등번호: 타자는 타순 그대로, 투수는 [선발, 구원, 구원, 마무리]
   noOf = (id) => (id % 13 < 9 ? (id % 13) + 1 : [[54, 47, 51, 18], [29, 47, 19, 21]][+(id > 12)][(id % 13) - 9]);
+// 이름: 지어낸 순우리말 이름 (실제 선수와 무관). 순서는 LOOKS와 같음
+const NAMES = `한바람 오누리 문가온 차돌산 유이든 서여울 배미르 고운비 주아라 탁해솔 신나래 백마루 남한별
+  나샛별 도하늘 우솔찬 곽한울 방그루 설아름 진슬기 표다솜 맹다온 은가람 변한빛 소예솔 금보람`.split(/\s+/);
+export const nameOf = (id) => NAMES[id];
 export const COUNT = new Set(LOOKS).size;
 
 // o = { x, y, w, h: 그릴 칸, cx, by: 원점 위치, k: 배율, color: 팀 색, batter, left: 좌타·좌투, id: 0~25 (팀×13 + 타순 0~8 또는 투수 9~12) }

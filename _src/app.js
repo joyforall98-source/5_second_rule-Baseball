@@ -33,44 +33,81 @@ var bbWhistle = (a) => {
   bbSound = { on: bbStore(null, `bbSound`) !== `off`, q: [], t: 0 },
   // 말 멈춤 (일시정지·메뉴·소리 끔)
   bbHush = () => (clearTimeout(bbSound.t), (bbSound.t = 0), (bbSound.q = []), window.speechSynthesis?.cancel()),
-  // 화면에 뜨는 판정 글을 읽기 좋은 말로: 태그·괄호·화살표를 없애고 영어 판정은 우리말로
+  // 효과음·호루라기가 쓰는 오디오. 소리를 껐으면 없음
+  bbAudio = () => {
+    let C = window.AudioContext || window.webkitAudioContext;
+    if (!C || !bbSound.on) return;
+    ((bbSound.a ||= new C()), bbSound.a.resume());
+    return bbSound.a;
+  },
+  // 부딪는 소리 = 짧은 잡음 + 빨리 잦아드는 울림들 [진동수, 크기, 길이(초)]
+  bbKnock = (vol, hiss, rings) => {
+    let a = bbAudio();
+    if (!a) return;
+    let t = a.currentTime + 0.005,
+      play = (src, v, sec, via) => {
+        let g = a.createGain();
+        (g.gain.setValueAtTime(v * vol, t), g.gain.exponentialRampToValueAtTime(1e-4, t + sec));
+        ((via ? src.connect(via) : src).connect(g).connect(a.destination), src.start(t), src.stop(t + sec));
+      },
+      n = a.createBufferSource(),
+      f = a.createBiquadFilter();
+    n.buffer = a.createBuffer(1, a.sampleRate / 10, a.sampleRate);
+    n.buffer.getChannelData(0).forEach((_, k, d) => (d[k] = Math.random() * 2 - 1));
+    ((f.type = `bandpass`), (f.frequency.value = hiss), (f.Q.value = 0.7), play(n, 1, 0.06, f));
+    for (let [hz, v, sec] of rings) {
+      let o = a.createOscillator();
+      ((o.frequency.value = hz), play(o, v, sec));
+    }
+  },
+  bbHitSound = (q) => bbKnock(0.25 + 0.45 * q, 2600, [[560, 0.6, 0.1], [1180, 0.45, 0.07], [2150, 0.25, 0.04]]), // 타격음: 나무 방망이. q = 타구 질(0~1), 잘 맞을수록 큼
+  bbMittSound = (v) => bbKnock(0.6 * v, 1000, [[165, 0.7, 0.1], [95, 0.5, 0.13]]), // 포구음: 가죽 글러브
+  // 주심이 외치는 판정 [우리말, 높이, 빠르기]. 늘여 쓴 글자는 실제 콜처럼 끌기 위한 것. 그 밖의 글은 장내 방송이 읽음
+  BB_UMP = {
+    "PLAY BALL!": [`플레이 볼!`, 0.4, 1.1],
+    "STRIKE!": [`스트으라이크!`, 0.4, 1.15],
+    "STRIKE OUT!": [`스트라이크! 아웃!`, 0.4, 1.25],
+    "BALL!": [`보올.`, 0.5, 1],
+    "BALL FOUR!": [`보올. 베이스 온 볼스!`, 0.5, 1.15],
+    "OUT!": [`아웃!`, 0.4, 1.15],
+    "SAFE!": [`세이프!`, 0.4, 1.15],
+  },
+  // 화면 글을 읽기 좋은 말로: 태그·괄호·화살표를 없앰
   bbSpoken = (raw) =>
     raw
       .replace(/<[^>]+>/g, ` `)
-      .replace(/OUT!(.*?)( 아웃)?\)?\s*$/, `아웃!$1`)
-      .replace(`SAFE!`, `세이프!`)
       .replace(`HOME RUN!`, `홈런!`)
-      .replace(`STRIKE`, `스트라이크!`)
-      .replace(`BALL`, `볼!`)
       .replace(/(\d)m\b/g, `$1미터`)
       .replace(/[()]/g, ``)
       .replace(/\s*[→·]\s*/g, `, `)
       .replace(/\s+/g, ` `)
       .trim(),
-  bbTeam = (n) => ({ 나: `우리 팀`, CPU: `상대 팀`, P1: `플레이어 1`, P2: `플레이어 2` })[n] || n,
-  // 말하기. how: cut 하던 말을 끊고 바로(판정) · queue 이어서(안내)
-  // 한국어 음성이 없는 기기는 영어 판정(STRIKE, OUT! …)만 읽음
+  bbTeam = (k) => (k ? `홈팀` : `어웨이팀`), // 후공 = 홈팀
+  bbName = (team, n) => BB_3D.nameOf(team * 13 + n - 1),
+  // 말하기: 맨 앞의 영어 판정은 주심이, 나머지는 장내 방송이. how: cut 하던 말을 끊고 바로(판정) · queue 이어서(안내)
+  // 한국어 음성이 없는 기기는 영어 판정만 읽음
   bbSay = (raw, how = `cut`, wait = 60) => {
     let s = window.speechSynthesis,
       all = bbVoices(),
       ko = all.find((x) => /^ko/i.test(x.lang)),
       v = ko || all.find((x) => /^en/i.test(x.lang)),
-      text = ko ? bbSpoken(raw) : (raw.match(/^[A-Z][A-Za-z !]+/) || [])[0],
-      busy = s && (s.speaking || s.pending || bbSound.t);
-    if (!s || !bbSound.on || !v || !text) return;
-    how === `cut` && busy && bbHush();
-    let u = new SpeechSynthesisUtterance(text);
-    ((u.voice = v), (u.lang = v.lang), (u.rate = 1.1), how !== `queue` && /^(스트|볼|아웃|세이프|플레이)/.test(text) && ((u.pitch = 0.75), (u.rate = 1.35))); // 심판은 낮고 빠르게
-    (bbSound.q.push(u), clearTimeout(bbSound.t));
+      call = (raw.match(/^[A-Z][A-Za-z ]+!/) || [``])[0],
+      ump = BB_UMP[call];
+    if (!s || !bbSound.on || !v) return;
+    how === `cut` && (s.speaking || s.pending || bbSound.t) && bbHush();
+    let add = (text, pitch, rate, volume) => text && bbSound.q.push(Object.assign(new SpeechSynthesisUtterance(text), { voice: v, lang: v.lang, pitch, rate, volume }));
+    ump && add(ko ? ump[0] : call, ump[1], ump[2], 1);
+    add(ko ? bbSpoken(ump ? raw.slice(call.length) : raw) : ump ? `` : call, 1.2, 1.1, 0.85);
+    clearTimeout(bbSound.t);
     bbSound.t = setTimeout(() => ((bbSound.t = 0), bbSound.q.splice(0).forEach((x) => s.speak(x))), wait);
   },
   // 파울: 호루라기. 공이 그물·관중석으로 갔으면(warn) 안내방송까지
   bbFoulSound = (warn) => {
-    let C = window.AudioContext || window.webkitAudioContext;
-    if (!bbSound.on) return;
-    C && ((bbSound.a ||= new C()), bbSound.a.resume(), bbWhistle(bbSound.a));
-    warn && bbSay(bbVoices().some((x) => /^ko/i.test(x.lang)) ? `파울 타구에 조심해 주시기 바랍니다.` : `Please watch out for foul balls`, `cut`, 700);
+    let a = bbAudio();
+    a && bbWhistle(a);
+    warn && bbSay(bbVoices().some((x) => /^ko/i.test(x.lang)) ? `파울 타구에 조심해 주시기 바랍니다.` : `Please watch out for foul balls!`, `cut`, 700);
   };
+addEventListener(`click`, bbAudio, !0); // 브라우저는 사람이 누른 뒤에만 소리를 허용함
 bbVoices(); // 음성 목록을 미리 불러 둠
 // 1·2·3루 주자의 타순. 기록이 없으면(DEMO 등) 지금 타자 바로 앞 타자들로 봄
 var bbWho = (e) => [0, 1, 2].map((i) => e.who?.[i] || ((e.batterNumber + 16 - i) % 9) + 1);
@@ -332,7 +369,7 @@ function b() {
     E = (0, _.useCallback)(
       (e, t) => {
         let n = o.current;
-        /^(FOUL|파울)/.test(e) || bbSay(e); // 화면에 뜨는 판정을 그대로 읽음 (파울은 호루라기)
+        /^(FOUL|파울)/.test(e) || bbSay(/볼넷/.test(e) ? `BALL FOUR!` + e : /삼진/.test(e) ? `STRIKE ` + e : e); // 화면에 뜨는 판정을 그대로 읽음 (파울은 호루라기)
         ((n.result = { text: e, color: t, visible: !0 }),
           T(),
           b.current && clearTimeout(b.current),
@@ -408,7 +445,7 @@ function b() {
         cpuBat = e.mode !== `DEMO` && e.bat === e.cpu;
       // 리드·견제 횟수: 누상이 바뀌면 초기화. 컴퓨터 주자는 누상이 바뀌거나 새 타석마다 리드를 무작위(짧게 25 · 보통 50 · 넓게 25%)로
       e.leadKey !== key && ((e.leads = [0, 0, 0]), (e.pickN = [0, 0, 0]), (e.leadKey = key));
-      e.difficulty && e.mode !== `DEMO` && e.saidBat !== bk && ((e.saidBat = bk), bbSay(`${e.batterNumber}번 타자.`, `queue`));
+      e.difficulty && e.mode !== `DEMO` && e.saidBat !== bk && ((e.saidBat = bk), bbSay(`${e.batterNumber}번 타자, ${bbName(e.bat, e.batterNumber)}.`, `queue`));
       e.leadBat !== bk && ((e.pickN = [0, 0, 0]), (e.leadBat = bk), (e.leadRoll = null)); // 견제 횟수는 타석마다
       cpuBat && e.leadRoll !== key + bk && ((e.leads = e.baseStatus.map((on) => (on ? [-1, 0, 0, 1][Math.floor(Math.random() * 4)] : 0))), (e.leadRoll = key + bk));
       ((e.fieldView = `catcher-view`),
@@ -454,7 +491,7 @@ function b() {
       let e = o.current;
       saveHalf();
       let [aw, hm] = e.teams.map((tm) => tm.runs);
-      bbSay(`경기 종료. ${Math.max(aw, hm)} 대 ${Math.min(aw, hm)}, ${aw === hm ? `무승부` : `${bbTeam(e.teams[+(hm > aw)].name)} 승리`}입니다.`, `queue`);
+      bbSay(`경기 종료. ${Math.max(aw, hm)} 대 ${Math.min(aw, hm)}, ${aw === hm ? `무승부` : `${bbTeam(hm > aw)} 승리`}입니다.`, `queue`);
       return (
         C(),
         (e.gameOver = !0),
@@ -483,7 +520,7 @@ function b() {
       let nInn = e.half === `top` ? inn : inn + 1,
         nHalf = e.half === `top` ? `bottom` : `top`,
         nBat = nHalf === `top` ? 0 : 1;
-      bbSay(`공수 교대. ${nInn}회${nHalf === `top` ? `초` : `말`}, ${bbTeam(e.teams[nBat].name)} 공격입니다.${nInn > e.innings ? ` 연장 승부치기, 무사 2루에서 시작합니다.` : ``}`, `queue`);
+      bbSay(`공수 교대.${nInn > e.innings ? ` 연장 승부치기, 무사 2루에서 시작합니다.` : ``}`, `queue`);
       return (
         (e.halfBreak = {
           title: `3아웃! 공수 교대`,
@@ -504,9 +541,10 @@ function b() {
       ((e.outs = 0), (e.strikes = 0), (e.balls = 0), (e.baseStatus = [!1, !1, !1]), (e.who = null), (e.tbRunner = null), (e.batPlan = null), (e.align = null));
       // 승부치기: 직전 타순의 타자를 2루 주자로 두고 무사 2루에서 시작
       e.inning > e.innings && ((e.baseStatus = [!1, !0, !1]), (e.tbRunner = e.batterNumber === 1 ? 9 : e.batterNumber - 1), (e.who = [0, e.tbRunner, 0]));
+      bbSay(`${e.inning}회 ${e.half === `top` ? `초` : `말`}, ${bbTeam(e.bat)}의 공격.`, `queue`);
       // 새 투수가 나오는 회면 알림 (전광판 그림·번호와 같음)
-      let no = BB_3D.pitcherNo(e, 1 - e.bat);
-      e.inning > 1 && no !== BB_3D.pitcherNo({ ...e, inning: e.inning - 1 }, 1 - e.bat) && bbSay(`투수 교체. ${no}번 투수.`, `queue`);
+      let p = BB_3D.pitcherId(e, 1 - e.bat);
+      e.inning > 1 && p !== BB_3D.pitcherId({ ...e, inning: e.inning - 1 }, 1 - e.bat) && bbSay(`투수 교체. ${BB_3D.noOf(p)}번, ${BB_3D.nameOf(p)}.`, `queue`);
       (re(), ae());
     },
     // 후공 팀이 마지막 이닝(연장 포함) 말에 앞서거나 콜드 점수 차가 되면 즉시 종료
@@ -592,6 +630,7 @@ function b() {
         foulShown = !1,
         fx = e.v3 || e.mode !== `DEMO`, // 포구 고리·공 가진 수비수 표시 (2D DEMO는 그대로)
         acc = 0, // 아직 진행하지 않은 시뮬레이션 시간(초)
+        was = P.ball, // 포구음: 공이 글러브에 들어올 때마다 새 상태가 됨
         place = (el, x, yy) => {
           if (!el) return;
           let q = bbPx({ x, y: yy });
@@ -606,6 +645,7 @@ function b() {
         draw = () => {
           let vw = P.view(),
             b = vw.ball;
+          P.ball !== was && ((was = P.ball), was.mode === `held` && bbMittSound(P.holder.startsWith(`out`) ? 0.5 : P.assistBy || P.caught ? 0.8 : 0.4)); // 굴러온 공을 줍는 소리는 작게
           (place(ball, b.x, b.y),
             place(shadow, b.x, b.y),
             ball && (ball.style.transform = `translateX(-50%) translateZ(${b.h * BB_K}px) rotateX(-90deg)`),
@@ -704,6 +744,7 @@ function b() {
           if (e.mode === `DEMO`) return void S(() => ((e.demo.phase = `result`), T()), 1200);
           next(1500);
         };
+      e.mode === `DEMO` && !bb.steal && !bb.pick && bbHitSound(bb.bunt ? 0 : 0.8); // 실전의 타격음은 맞힌 순간(pe)에
       ((e.stealWindow = !1),
         (e.fieldView = `top-down-view`),
         (e.statusText = bb.steal
@@ -826,7 +867,7 @@ function b() {
           (e.totalScore += runs),
           (e.strikes = 0),
           (e.balls = 0),
-          safe || e.outs++,
+          safe || (e.outs++, bbMittSound(0.8)),
           E(safe ? `낫아웃 출루!` : bbOut(`낫아웃 송구 아웃`), safe ? `#2ecc71` : `#c0392b`),
           (e.statusText = safe ? `낫아웃으로 1루 세이프${runs ? ` · 1점 득점` : ``}` : `삼진 · 포수가 1루로 던져 아웃`),
           e.hitLog.push({ batter: e.batterNumber, team: e.bat, hitType: safe ? `삼진 (낫아웃 출루)` : `삼진 (낫아웃 송구 아웃)`, rbis: 0, scoreAfter: e.totalScore, time: Date.now() }),
@@ -857,7 +898,8 @@ function b() {
               (e.swingFeedback = { text: `BALL`, color: `#2ecc71` })),
         P &&
           (e.pitchInfo = `${P.name} ${P.kmh}km/h · ${P.isStrike ? `스트라이크존` : `볼`}`),
-        bbSay(e.swingMiss || e.pitchType === `strike` ? `STRIKE` : `BALL`), // 삼진·볼넷이면 바로 뒤의 판정이 대신함
+        wild || hbp || bbMittSound(1),
+        bbSay(e.swingMiss || e.pitchType === `strike` ? `STRIKE!` : `BALL!`), // 삼진·볼넷이면 바로 뒤의 판정이 대신함
         hbp && ((e.hbp = !0), (e.balls = 4), (e.swingFeedback = { text: `몸에 맞는 공`, color: `#e67e22` })),
         (e.fieldView = `catcher-view`),
         T());
@@ -926,6 +968,7 @@ function b() {
         cpu === !0 && (e.swingFeedback = null), // 컴퓨터 타자의 타격: 내 화면에 PERFECT! 등을 띄우지 않음
         (e.pitchInfo = `${P.name} ${P.kmh}km/h`),
         (e.statusText = `타격!`),
+        bbHitSound(plan === `bunt` ? 0 : q),
         bv.spark &&
           ((bv.spark.style.left = bv.ball.style.left),
           (bv.spark.style.top = bv.ball.style.top),
@@ -988,6 +1031,7 @@ function b() {
           bbPut(rEl, bbMix(rFrom, to, out ? Math.min(0.85, f) : Math.min(1, f * 1.15))); // 견제사면 베이스에 닿기 전에 태그
           if (f < 1) return;
           d.current &&= (clearInterval(d.current), null);
+          wild || bbMittSound(0.8);
           // 악송구: 공이 베이스 뒤로 빠지고 받던 수비수가 쫓는 사이 누상 주자 모두 한 베이스씩 (수비 실책)
           if (wild) {
             let B = BB_BASES[b];
@@ -1438,8 +1482,9 @@ function b() {
           ),
         loadTeam(),
         (t.saidBat = null),
-        bbSay(tga ? `9회말, ${gap}점 차. 플레이 볼!` : `플레이 볼!`),
-        ae(),
+        bbSay(`${t.inning}회 ${tga ? `말` : `초`}, ${bbTeam(t.bat)}의 공격.`),
+        ae(), // 1번 타자 소개
+        bbSay(`PLAY BALL!`, `queue`),
         T());
     },
     [T],
@@ -1478,6 +1523,7 @@ function b() {
       hitLog: j.hitLog,
       batterNumber: j.batterNumber,
       batterHand: j.lineup[j.batterNumber - 1],
+      batterName: j.difficulty && j.mode !== `DEMO` ? `${bbName(j.bat, j.batterNumber)} ` : ``,
       difficulty: j.difficulty,
       mode: j.mode,
       inning: j.inning,
@@ -1677,6 +1723,7 @@ function ee({
   balls: a,
   outs: o,
   batterNumber: s,
+  batterName: bn,
   batterHand: bh,
   mode,
   teams,
@@ -1721,7 +1768,7 @@ function ee({
               `타석: `,
               (0, S.jsxs)(`span`, {
                 className: `bb-batter-num`,
-                children: [`${teams[bat]?.name ?? ``} ${s}번 (${bh === `R` ? `우` : `좌`})`, tbRunner ? ` · 2루 ${tbRunner}번` : ``],
+                children: [`${teams[bat]?.name ?? ``} ${s}번 ${bn}(${bh === `R` ? `우` : `좌`})`, tbRunner ? ` · 2루 ${tbRunner}번` : ``],
               }),
             ],
           }),
@@ -2692,6 +2739,7 @@ function ce() {
                 balls: t.balls,
                 outs: t.outs,
                 batterNumber: t.batterNumber,
+                batterName: t.batterName,
                 batterHand: t.batterHand,
                 mode: t.mode,
                 teams: t.teams,

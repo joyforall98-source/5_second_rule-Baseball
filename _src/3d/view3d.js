@@ -6,7 +6,6 @@ import * as T from 'three';
 import { buildStadium, canvasTex } from './stadium.js';
 import * as K from './players.js';
 import { arm } from './board.js';
-import { noOf } from './portrait.js';
 /* global BB_RIG, BB_BASES, BB_FIELD_M, BB_K, bbFromPx, bbAlign, bbBeyond, bbStandH, bbWho */
 
 const { L, solve, blend, mixJoints, add, sub, mul } = K,
@@ -26,7 +25,8 @@ const { L, solve, blend, mixJoints, add, sub, mul } = K,
   // 야수의 번호: 포수 2, 1루수 3 … 우익수 9 (야구의 수비 번호와 같음). 투수는 따로
   POS_NO = { catcher: 2, 'inf-1b': 3, 'inf-2b': 4, 'inf-3b': 5, 'inf-ss': 6, 'out-lf': 7, 'out-cf': 8, 'out-rf': 9 };
 export { basesSvg } from './board.js';
-export const pitcherNo = (e, team) => noOf(13 * team + 9 + arm(e)); // 지금 이닝에 그 팀 투수의 번호
+export { noOf, nameOf } from './portrait.js';
+export const pitcherId = (e, team) => 13 * team + 9 + arm(e); // 지금 이닝에 그 팀 투수
 export const SPEED = 1.5; // 3D에서 타구·수비 재생 배속 (2D는 2배속)
 
 export function create(canvas, refs, onFail) {

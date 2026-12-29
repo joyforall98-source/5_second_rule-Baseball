@@ -2,7 +2,7 @@
 //   왼쪽 후공(홈)·오른쪽 선공 타순, 가운데 홈팀 타자/투수, 위쪽 주자 그림과 상대 선수, 아래 12회 점수판(R·H·E·B), 오른쪽 아래 볼카운트
 // 표시하는 값은 모두 실제 경기 상태(stateRef)에서 나옴
 import * as T from 'three';
-import { portrait } from './portrait.js';
+import { portrait, nameOf } from './portrait.js';
 
 // 누상 주자 그림 (100×80): 주자가 있는 베이스에 흰 원과 공격 팀 헬멧, 홈에는 공격 팀 타자. 전광판(canvas)과 상황판(svg)이 함께 씀
 // [경로, 채움색, 선 색, 선 굵기]
@@ -68,9 +68,9 @@ export function createBoard(W = 1280, H = 720) {
       for (let i = 0; i < 9; i++) {
         const y = 202 + i * 40, now = on && i + 1 === e.batterNumber;
         now && grad(x, y, 268, 38, '#35b4ee', '#0b6fb8');
-        (text(i + 1, x + 16, y + 30, 28, '#fff'), text(`${i + 1}번 타자`, x + 56, y + 30, 28, '#fff'), text(tm.lineup[i] === 'R' ? '우' : '좌', x + 252, y + 30, 28, now ? '#fff' : '#d8ee3a', 'right'));
+        (text(i + 1, x + 16, y + 30, 28, '#fff'), text(nameOf(13 * k + i), x + 56, y + 30, 28, '#fff'), text(tm.lineup[i] === 'R' ? '우' : '좌', x + 252, y + 30, 28, now ? '#fff' : '#d8ee3a', 'right'));
       }
-      (!on && grad(x, 562, 268, 38, '#35b4ee', '#0b6fb8'), text('P', x + 16, 592, 28, '#fff'), text('투수', x + 56, 592, 28, '#fff'), text(np, x + 252, 592, 28, on ? '#d8ee3a' : '#fff', 'right'));
+      (!on && grad(x, 562, 268, 38, '#35b4ee', '#0b6fb8'), text('P', x + 16, 592, 28, '#fff'), text(nameOf(13 * k + 9 + arm(e)), x + 56, 592, 28, '#fff'), text(np, x + 252, 592, 28, on ? '#d8ee3a' : '#fff', 'right'));
       ((g.fillStyle = '#fff'), g.beginPath(), g.arc(x + 178, 582, 10, 0, 7), g.fill());
     },
     emblem = (x) => (grad(x, 0, 268, 148, '#0d1730', '#1c3f86'), text('5초 룰', x + 134, 74, 54, '#fff', 'center', 240, 900), text('베이스볼 전략 교실', x + 134, 116, 25, '#8fd0ff', 'center', 240));
@@ -90,13 +90,13 @@ export function createBoard(W = 1280, H = 720) {
       (grad(453, 2, 557, 144, '#4a5060', '#20242e'), box(498, 10, 108, 128, '#dfe5ee'), portrait(g, { x: 498, y: 10, w: 108, h: 128, cx: 552, by: 182, k: 0.72, color: TEAM[0], batter: !up, left: !up && hand === '좌타', id: up ? 9 + arm(e) : n - 1 }));
       [...(up ? '상대투수' : '상대타자')].forEach((t, i) => text(t, 475, 36 + i * 33, 24, '#fff', 'center'));
       const cell = (k, v, x, y) => (text(k, x, y, 25, '#dfe5ee'), box(x + 82, y - 25, 86, 32, '#0a0d13'), text(v, x + 125, y, 27, '#ecf23f', 'center', 80));
-      text(up ? `${away.name} ${ROLE[arm(e)]}` : `${away.name} ${n}번 타자 (${hand})`, 624, 42, 32, '#fff', 'left', 370);
+      text(up ? `${ROLE[arm(e)]} ${nameOf(9 + arm(e))}` : `${n}번 타자 ${nameOf(n - 1)} (${hand})`, 624, 42, 32, '#fff', 'left', 370);
       (up ? ['투구', '삼진', '안타', '볼넷'].map((t, i) => [t, pit[0][i]]) : [['타석', rec.length], ['안타', hits], ['타점', rbi], ['삼진', rec.filter((q) => /삼진/.test(q.hitType)).length]]).forEach(([k, v], i) => cell(k, v, 624 + (i % 2) * 190, 86 + (i >> 1) * 42));
       // 가운데: 홈팀 타자 또는 투수
       grad(270, 148, 740, 412, '#1f8fe0', '#0b3f97');
       ((g.fillStyle = '#ffffff17'), [0, 1, 2].forEach((i) => (g.beginPath(), g.moveTo(560 + i * 170, 560), g.lineTo(730 + i * 170, 148), g.lineTo(790 + i * 170, 148), g.lineTo(620 + i * 170, 560), g.fill())));
       (box(1010, 148, 2, 412, '#05070c'), portrait(g, { x: 270, y: 148, w: 330, h: 412, cx: 433, by: 563, k: 1.7, color: TEAM[1], batter: up, left: up && hand === '좌타', id: 13 + (up ? n - 1 : 9 + arm(e)) }));
-      (text(up ? `${n}번 타자` : ROLE[arm(e)], 610, 250, 70, '#fff', 'left', 380, 900), text(up ? `${home.name} · ${hand}` : home.name, 612, 304, 36, '#cfeaff', 'left', 380));
+      (text(up ? `${n}번 ${nameOf(12 + n)}` : nameOf(22 + arm(e)), 610, 250, 70, '#fff', 'left', 380, 900), text(`${home.name} · ${up ? hand : ROLE[arm(e)]}`, 612, 304, 36, '#cfeaff', 'left', 380));
       (box(604, 330, 388, 44, '#12161f'), text(up ? '오늘 타자 기록' : '오늘 투수 기록', 622, 362, 28, '#fff'), box(604, 376, 388, 118, '#0a4f9ed9'));
       (up ? [['타석', rec.length], ['안타', hits], ['타점', rbi], ['삼진', rec.filter((q) => /삼진/.test(q.hitType)).length]] : ['투구', '삼진', '안타', '볼넷'].map((t, i) => [t, pit[1][i]])).forEach(([k, v], i) => cell(k, v, 620 + (i % 2) * 192, 420 + (i >> 1) * 52));
       // 지금 타자의 오늘 타석 결과
