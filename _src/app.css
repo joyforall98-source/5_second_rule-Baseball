@@ -266,6 +266,8 @@ div.bb-pause-overlay{overflow-y:auto;align-items:safe center}
 .bb-pitchprompt-types{flex-wrap:wrap}
 /* 팁 배너는 상황판과 점수판 사이 빈 곳 가운데로 (예전: 상황판 오른쪽을 덮음) */
 .bb-tip{left:462px;max-width:330px}
+/* 3D 타석: 전광판과 주자 표시등을 덮지 않게 존 아래로 (투구를 고르는 동안은 투구 창과 겹치므로 위에 둠) */
+.bb-is3d .bb-tip.low{top:452px}
 /* 선택된 구종·수비 위치 버튼 흰 글자 대비 2.9→4.7:1 */
 .bb-pitchprompt-types button.on,.bb-pitchprompt-types.align button.on{background:#1e8449}
 /* 프로젝터에서 메뉴·일시정지·How To Play 카드도 커지게 (--bb-ui: app.js 배율 계산) */

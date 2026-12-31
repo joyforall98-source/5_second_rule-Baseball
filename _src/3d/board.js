@@ -2,6 +2,7 @@
 //   왼쪽 후공(홈)·오른쪽 선공 타순, 가운데 홈팀 타자/투수, 위쪽 주자 그림과 상대 선수, 아래 12회 점수판(R·H·E·B), 오른쪽 아래 볼카운트
 // 표시하는 값은 모두 실제 경기 상태(stateRef)에서 나옴
 import * as T from 'three';
+/* global bbWho */
 import { portrait, nameOf } from './portrait.js';
 
 // 누상 주자 그림 (100×80): 주자가 있는 베이스에 흰 원과 공격 팀 헬멧, 홈에는 공격 팀 타자. 전광판(canvas)과 상황판(svg)이 함께 씀
@@ -18,15 +19,17 @@ const G = '#12873f', D = '#d58a50',
     [circle(50, 71, 10), D],
     ...XY.flatMap(([x, y], i) =>
       on[i]
-        ? [[circle(x, y, 13), '#fff', '#8a97a8', 1.6], [`M${x - 8} ${y + 2}a8 8 0 0 1 16 0h2.6v3.4h-13v2.6a4 4 0 0 1-5.6-3.6Z`, color]]
+        ? [[circle(x, y, 14), '#fff', '#8a97a8', 1.6], [`M${x - 11} ${y + 5}a10.5 11.5 0 0 1 21 0h2.6v3.6h-19a4 4 0 0 1-4.6-3.6Z`, color]]
         : [[`M${x} ${y - 4.5}l5 4.5l-5 4.5l-5-4.5Z`, '#fff']]),
     ['M55 58L65 41', 'none', '#e9c48a', 3.4], // 방망이
     [`M43 79l1-13q6-4 12 0l1 13Z`, color],
     [circle(50, 60, 5.6), '#f0c39c'],
     [`M43.8 59.5a6.2 6.2 0 0 1 12.4 0h3v2.4h-15.4Z`, color],
   ];
+// 헬멧에 쓸 타순 번호: [번호, x, y]
+const nums = (on, who) => XY.flatMap(([x, y], i) => (on[i] ? [[who[i], x - 0.5, y + 5.2]] : []));
 export const TEAM = ['#c0392b', '#1f4f9e'], // 선공 빨강 · 후공 파랑 (3D 유니폼, 전술 지도와 같은 계열)
-  basesSvg = (on, bat) => basesArt(on, TEAM[bat]).map(([d, f, s, w]) => `<path d="${d}" fill="${f}"${s ? ` stroke="${s}" stroke-width="${w}"` : ''}/>`).join('');
+  basesSvg = (on, bat, who) => basesArt(on, TEAM[bat]).map(([d, f, s, w]) => `<path d="${d}" fill="${f}"${s ? ` stroke="${s}" stroke-width="${w}"` : ''}/>`).join('') + nums(on, who).map(([n, x, y]) => `<text x="${x}" y="${y}" fill="#fff" font-size="13" font-weight="900" font-family="Arial" text-anchor="middle">${n}</text>`).join('');
 
 // 기록 이름을 전광판 칸에 맞게 줄임. 타석 결과가 아닌 기록(도루·견제·폭투 진루)은 null
 const KIND = [[/도루|견제|런다운|진루/, null], [/홈런/, '홈런'], [/3루타/, '3루타'], [/2루타/, '2루타'], [/볼넷/, '볼넷'], [/몸에/, '사구'], [/삼진/, '삼진'], [/병살/, '병살'], [/희생|스퀴즈 성공/, '희생'], [/실책/, '실책'], [/야수선택/, '야선'], [/안타/, '안타'], [/땅볼|번트/, '땅볼'], [/뜬공|플라이|직선/, '뜬공']],
@@ -46,12 +49,13 @@ export function createBoard(W = 1280, H = 720) {
       (q.addColorStop(0, a), q.addColorStop(1, b), box(x, y, w, h, q));
     },
     lamp = (x, y, on, color) => ((g.fillStyle = on ? color : '#2c3340'), g.beginPath(), g.arc(x, y, 10.5, 0, 7), g.fill()),
-    bases = (on, color, x, y, w, h) => {
+    bases = (on, color, who, x, y, w, h) => {
       (g.save(), g.beginPath(), g.rect(x, y, w, h), g.clip(), g.translate(x, y), g.scale(w / 100, h / 80));
       for (const [d, f, s, lw] of basesArt(on, color)) {
         const p = new Path2D(d);
         (f !== 'none' && ((g.fillStyle = f), g.fill(p)), s && ((g.strokeStyle = s), (g.lineWidth = lw), g.stroke(p)));
       }
+      ((g.font = '900 13px Arial'), (g.textAlign = 'center'), (g.fillStyle = '#fff'), nums(on, who).forEach((n) => g.fillText(...n)));
       g.restore();
     },
     ROLE = ['선발 투수', '구원 투수', '구원 투수', '마무리 투수'],
@@ -66,9 +70,9 @@ export function createBoard(W = 1280, H = 720) {
       const on = e.bat === k;
       (box(x, 148, 268, 452, '#0c111b'), text(tm.name, x + 134, 188, 32, '#fff', 'center', 240));
       for (let i = 0; i < 9; i++) {
-        const y = 202 + i * 40, now = on && i + 1 === e.batterNumber;
+        const y = 202 + i * 40, now = on && i + 1 === e.batterNumber, b = on ? bbWho(e).findIndex((n, q) => e.baseStatus[q] && n === i + 1) + 1 : 0; // b: 나가 있는 루
         now && grad(x, y, 268, 38, '#35b4ee', '#0b6fb8');
-        (text(i + 1, x + 16, y + 30, 28, '#fff'), text(nameOf(13 * k + i), x + 56, y + 30, 28, '#fff'), text(tm.lineup[i] === 'R' ? '우' : '좌', x + 252, y + 30, 28, now ? '#fff' : '#d8ee3a', 'right'));
+        (text(i + 1, x + 16, y + 30, 28, '#fff'), text(nameOf(13 * k + i), x + 56, y + 30, 28, '#fff'), text(b ? `${b}루` : tm.lineup[i] === 'R' ? '우' : '좌', x + 252, y + 30, 28, now ? '#fff' : b ? '#ff6a5e' : '#d8ee3a', 'right'));
       }
       (!on && grad(x, 562, 268, 38, '#35b4ee', '#0b6fb8'), text('P', x + 16, 592, 28, '#fff'), text(nameOf(13 * k + 9 + arm(e)), x + 56, 592, 28, '#fff'), text(np, x + 252, 592, 28, on ? '#d8ee3a' : '#fff', 'right'));
       ((g.fillStyle = '#fff'), g.beginPath(), g.arc(x + 178, 582, 10, 0, 7), g.fill());
@@ -86,7 +90,7 @@ export function createBoard(W = 1280, H = 720) {
       box(0, 0, W, H, '#05070c');
       (emblem(0), emblem(1012), side(home, 1, 0, e, pit[1][0]), side(away, 0, 1012, e, pit[0][0]));
       // 위쪽: 주자 그림과 상대 선수
-      bases(e.baseStatus, TEAM[e.bat], 270, 2, 181, 144);
+      bases(e.baseStatus, TEAM[e.bat], bbWho(e), 270, 2, 181, 144);
       (grad(453, 2, 557, 144, '#4a5060', '#20242e'), box(498, 10, 108, 128, '#dfe5ee'), portrait(g, { x: 498, y: 10, w: 108, h: 128, cx: 552, by: 182, k: 0.72, color: TEAM[0], batter: !up, left: !up && hand === '좌타', id: up ? 9 + arm(e) : n - 1 }));
       [...(up ? '상대투수' : '상대타자')].forEach((t, i) => text(t, 475, 36 + i * 33, 24, '#fff', 'center'));
       const cell = (k, v, x, y) => (text(k, x, y, 25, '#dfe5ee'), box(x + 82, y - 25, 86, 32, '#0a0d13'), text(v, x + 125, y, 27, '#ecf23f', 'center', 80));

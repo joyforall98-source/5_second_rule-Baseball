@@ -322,18 +322,25 @@ export function buildStadium(scene) {
     shape = (k) => new T.Shape(OCT.map(([x, y]) => new T.Vector2(x * k, y * k))),
     panel = tiled(canvasTex(64, 64, (g) => ((g.fillStyle = '#1b6fb0'), g.fillRect(0, 0, 64, 64), (g.fillStyle = '#155a92'), g.fillRect(0, 0, 64, 5), (g.fillStyle = '#2b83c6'), g.fillRect(0, 5, 64, 3))), 1),
     sign = (w, h, bg, a, b, color) => {
-      const t = canvasTex(256, Math.round((256 * h) / w), (g, cw, ch) => ((g.fillStyle = '#e9edf2'), g.fillRect(0, 0, cw, ch), (g.fillStyle = bg), g.fillRect(9, 9, cw - 18, ch - 18), (g.fillStyle = color), (g.textAlign = 'center'), (g.font = '900 76px "Malgun Gothic","Noto Sans KR",sans-serif'), g.fillText(a, cw / 2, ch / 2 - 10, cw - 40), g.fillText(b, cw / 2, ch / 2 + 74, cw - 40)));
+      const t = canvasTex(256, Math.round((256 * h) / w), (g, cw, ch) => ((g.fillStyle = '#e9edf2'), g.fillRect(0, 0, cw, ch), (g.fillStyle = bg), g.fillRect(9, 9, cw - 18, ch - 18), (g.fillStyle = color), (g.textAlign = 'center'), (g.font = '900 76px "Malgun Gothic","Noto Sans KR",sans-serif'), g.fillText(a, cw / 2, ch / 2 + (b ? -10 : 27), cw - 40), g.fillText(b, cw / 2, ch / 2 + 74, cw - 40)));
       return lam({ map: t, emissive: '#ffffff', emissiveMap: t, emissiveIntensity: 0.35 });
     };
   (hang(new T.ExtrudeGeometry(shape(1), { depth: 1.4, bevelEnabled: !1 }), lam({ map: panel }), 0, 0, -1.5), hang(new T.ShapeGeometry(shape(1.025)), lam({ color: '#f2f5f8' }), 0, 0, -0.14).renderOrder = 1);
   hang(new T.ShapeGeometry(shape(1)), lam({ map: panel, polygonOffset: !0, polygonOffsetFactor: -2 }), 0, 0, -0.06);
   hang(new T.BoxGeometry(SW + 0.7, SH + 0.7, 0.5), lam({ color: '#0f1622' }), 0, 0.6, 0.1);
   hang(new T.PlaneGeometry(SW, SH), glow({ map: board.tex, fog: !1 }), 0, 0.6, 0.38);
-  (hang(new T.PlaneGeometry(12, 1.5), lam({ transparent: !0, map: canvasTex(768, 96, (g) => ((g.fillStyle = '#fff'), (g.textAlign = 'center'), (g.font = '900 74px "Malgun Gothic","Noto Sans KR",sans-serif'), g.fillText('베이스볼 전략 교실', 384, 74, 740))) }), 0, -6.35, 0.1), hang(new T.BoxGeometry(5.6, 4.6, 0.8), sign(5.6, 4.6, '#22409a', '플레이', '볼!', '#fff'), 0, 10.6, 0));
-  (hang(new T.BoxGeometry(4.4, 4, 0.7), sign(4.4, 4, '#f7f8fa', '페어', '플레이', '#1b4f9c'), -14.9, -1, 0.1), hang(new T.BoxGeometry(4.4, 4, 0.7), sign(4.4, 4, '#0f7a55', '안전', '제일', '#fff'), 14.9, -1, 0.1));
-  hang(new T.BoxGeometry(13, 3.4, 0.8), glow({ map: lampTex }), 0, 15.4, -0.4);
+  (hang(new T.PlaneGeometry(12, 1.5), lam({ transparent: !0, map: canvasTex(768, 96, (g) => ((g.fillStyle = '#fff'), (g.textAlign = 'center'), (g.font = '900 74px "Malgun Gothic","Noto Sans KR",sans-serif'), g.fillText('베이스볼 전략 교실', 384, 74, 740))) }), 0, -6.35, 0.1), hang(new T.BoxGeometry(6, 2.6, 0.8), sign(6, 2.6, '#22409a', '플레이 볼!', '', '#fff'), 0, 8, 0));
+  (hang(new T.BoxGeometry(4.4, 4, 0.7), sign(4.4, 4, '#f7f8fa', '페어', '플레이', '#1b4f9c'), -14.9, 0.4, 0.1), hang(new T.BoxGeometry(4.4, 4, 0.7), sign(4.4, 4, '#0f7a55', '안전', '제일', '#fff'), 14.9, 0.4, 0.1));
+  hang(new T.BoxGeometry(13, 3.4, 0.8), glow({ map: lampTex }), 0, 11.6, -0.4);
+  // 간판 자리 = 베이스 (오른쪽 1루 · 위 2루 · 왼쪽 3루). 주자가 나가면 그 간판의 테두리가 빨갛게 켜짐: 라이온즈파크 방식
+  const lamps = [[14.9, 0.4, 4.4, 4], [0, 8, 6, 2.6], [-14.9, 0.4, 4.4, 4]].map(([x, y, w, h]) =>
+    hang(new T.PlaneGeometry(w + 3, h + 3), glow({ transparent: !0, depthWrite: !1, fog: !1, map: canvasTex(256, 256, (g) => {
+      (g.scale(256 / (w + 3), 256 / (h + 3)), (g.shadowColor = '#ff1a1a'), (g.shadowBlur = 26), (g.lineWidth = 0.7));
+      for (const c of ['#ff1a1a', '#ff1a1a', '#ff3b30']) ((g.strokeStyle = c), g.strokeRect(1.3, 1.3, w + 0.4, h + 0.4));
+      g.clearRect(1.6, 1.6, w - 0.2, h - 0.2); // 빛은 테두리와 바깥쪽에만: 간판 글자는 그대로
+    }) }), x, y, 0.5));
   for (const x of [-7.4, -2.5, 2.5, 7.4]) hang(new T.BoxGeometry(1, 3.6, 1), concrete(), x, -8.5, -1); // 바닥보다 아래로 내려가면 잔디 위로 비쳐 보임
-  const [bx, by] = polar(6.4, 137.5); // 타석 화면에서 투수와 점수 상자 사이에 다 보이는 자리
-  (rig.position.set(bx, 10.3, -by), rig.lookAt(0, 10.3, 0), scene.add(rig));
-  return { update: board.update, lite: (on) => (trees.count = on ? 260 : 640) }; // lite: 느린 기기용 저화질
+  const [bx, by] = polar(3.6, 137.5); // 타석 화면에서 상황판과 점수 상자 사이에 간판 셋까지 다 보이는 자리와 크기
+  (rig.position.set(bx, 9.2, -by), rig.scale.setScalar(0.78), rig.lookAt(0, 9.2, 0), scene.add(rig));
+  return { update: (e) => (board.update(e), lamps.forEach((m, i) => (m.visible = !!e.baseStatus[i]))), lite: (on) => (trees.count = on ? 260 : 640) }; // lite: 느린 기기용 저화질
 }

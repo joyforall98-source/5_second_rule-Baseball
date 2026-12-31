@@ -1513,6 +1513,7 @@ function b() {
       outs: j.outs,
       totalScore: j.totalScore,
       baseStatus: j.baseStatus,
+      who: bbWho(j),
       statusText: j.statusText,
       distanceText: j.distanceText,
       result: j.result,
@@ -1733,6 +1734,7 @@ function ee({
   inning,
   half,
   bat,
+  who,
   tbRunner,
 }) {
   let need = mode === `TGA` && teams.length ? teams[0].runs - teams[1].runs + 1 : 0;
@@ -1780,9 +1782,9 @@ function ee({
           (0, S.jsx)(`div`, {
             className: `bb-tv-diamond`,
             role: `img`,
-            "aria-label": `주자: ${[1, 2, 3].filter((b) => n[b - 1]).map((b) => `${b}루`).join(`, `) || `없음`}`,
-            // 전광판과 같은 그림: 주자가 있는 베이스에 공격 팀 헬멧
-            dangerouslySetInnerHTML: { __html: `<svg viewBox="0 0 100 80">${BB_3D.basesSvg(n, bat)}</svg>` },
+            "aria-label": `주자: ${[1, 2, 3].filter((b) => n[b - 1]).map((b) => `${b}루 ${who[b - 1]}번`).join(`, `) || `없음`}`,
+            // 전광판과 같은 그림: 주자가 있는 베이스에 공격 팀 헬멧과 타순 번호
+            dangerouslySetInnerHTML: { __html: `<svg viewBox="0 0 100 80">${BB_3D.basesSvg(n, bat, who)}</svg>` },
           }),
           (0, S.jsxs)(`div`, {
             className: `bb-count-panel`,
@@ -2706,7 +2708,7 @@ function ce() {
                 v3,
               }),
               (0, S.jsx)(RunnerAlert, { alert: t.paused ? null : t.runAlert, onGo: n.runnerGo }),
-              t.tip && (0, S.jsx)(`div`, { className: `bb-tip`, children: `💡 ${t.tip}` }),
+              t.tip && (0, S.jsx)(`div`, { className: `bb-tip${t.humanBat && !t.awaitPitch ? ` low` : ``}`, children: `💡 ${t.tip}` }),
               !t.demo &&
                 t.difficulty &&
                 (0, S.jsx)(GameButtons, {
@@ -2737,6 +2739,7 @@ function ce() {
                 statusText: t.statusText,
                 distanceText: t.distanceText,
                 baseStatus: t.baseStatus,
+                who: t.who,
                 totalScore: t.totalScore,
                 strikes: t.strikes,
                 balls: t.balls,
